@@ -1,0 +1,46 @@
+# ================================================================
+# HGSC Deconvolution Pipeline Configuration (Local Data Version)
+# ================================================================
+
+data_path: "/CU/HGSC_subtype_deconvolution/Fig3_Snakemake"
+local_data_path: "/CU/HGSC_subtype_deconvolution/Fig3_Snakemake/data_local"
+plot_path: "/CU/HGSC_subtype_deconvolution/Fig3_Snakemake/plots"
+
+datasets:
+
+  GSE180661:
+    type: "singlecell"
+    mode: "chunked10x"
+    h5_file: "GSE180661_matrix.h5"
+    chunks_dir: "/CU/HGSC_subtype_deconvolution/Fig3_Snakemake/0_data/scRNAseq/GSE180661"
+    meta_file: "/CU/HGSC_subtype_deconvolution/Fig3_Snakemake/0_data/scRNAseq/GSE180661/GSE180661_GEO_cells.tsv.gz"
+    chunk_size: 100000
+    sample_n: 100000
+    seed: 302
+
+  TCGA.RNASeqV2_eset:
+    type: "bulk"
+    mode: "rna_seq"
+    meta_file: "/CU/HGSC_subtype_deconvolution/Fig3_Snakemake/data_local/TCGA/TCGA_OV_survival.tsv"
+    rds_file:  "/CU/HGSC_subtype_deconvolution/Fig3_Snakemake/0_data/sce_objects/TCGA.RNASeqV2_eset.rds"
+
+  TCGA_microarray:
+    type: "microarray"
+    mode: "curatedOD_microarray_local"
+    expr_file: "/CU/HGSC_subtype_deconvolution/Fig3_Snakemake/0_data/sce_objects/TCGA_expr.csv"
+    meta_file: "/CU/HGSC_subtype_deconvolution/Fig3_Snakemake/0_data/sce_objects/TCGA_meta.csv"
+    rds_file:  "/CU/HGSC_subtype_deconvolution/Fig3_Snakemake/0_data/sce_objects/TCGA.rds"
+
+  GSE26712:
+    type: "bulk"
+    mode: "curatedOD_microarray_local"
+    expr_file: "/CU/HGSC_subtype_deconvolution/Fig3_Snakemake/0_data/sce_objects/GSE26712_expr.csv"
+    meta_file: "/CU/HGSC_subtype_deconvolution/Fig3_Snakemake/0_data/sce_objects/GSE26712_meta.csv"
+    rds_file:  "/CU/HGSC_subtype_deconvolution/Fig3_Snakemake/0_data/sce_objects/GSE26712.rds"
+
+  GSE49997:
+    type: "bulk"
+    mode: "curatedOD_microarray_local"
+    expr_file: "/CU/HGSC_subtype_deconvolution/Fig3_Snakemake/0_data/sce_objects/GSE49997_expr.csv"
+    meta_file: "/CU/HGSC_subtype_deconvolution/Fig3_Snakemake/0_data/sce_objects/GSE49997_meta.csv"
+    rds_file:  "/CU/HGSC_subtype_deconvolution/Fig3_Snakemake/0_data/sce_objects/GSE49997.rds"
