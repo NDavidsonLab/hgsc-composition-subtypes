@@ -41,6 +41,8 @@ vignettes/*.pdf
 
 # R Environment Variables
 .Renviron
+.Rhistory
+.RData
 
 # pkgdown site
 docs/
@@ -50,3 +52,14 @@ po/*~
 
 # RStudio Connect folder
 rsconnect/
+
+# Pipeline data (never commit raw or intermediate data)
+data_local/
+0_data/
+
+# Snakemake internals
+.snakemake/
+
+# Logs
+logs/
+

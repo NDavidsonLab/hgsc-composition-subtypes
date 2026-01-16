@@ -1,46 +1,92 @@
 # ================================================================
 # HGSC Deconvolution Pipeline Configuration (Local Data Version)
+#
+# Purpose:
+#   Central configuration for the Snakemake HGSC deconvolution +
+#   consensusOV subtyping workflow.
+#
+# Conventions:
+#   - data_path: project root (contains 0_data/, scripts/, Snakefile, etc.)
+#   - local_data_path: generated intermediates (deconvolution_input/, output/, merged/, etc.)
+#   - plot_path: optional location for plots (if used by scripts)
+#
+# Datasets:
+#   Each entry under `datasets:` defines a single dataset and its
+#   processing mode. Scripts should consume paths from config.yml
+#   rather than hardcoding directories.
 # ================================================================
 
-data_path: "/CU/HGSC_subtype_deconvolution/Fig3_Snakemake"
-local_data_path: "/CU/HGSC_subtype_deconvolution/Fig3_Snakemake/data_local"
-plot_path: "/CU/HGSC_subtype_deconvolution/Fig3_Snakemake/plots"
+# ------------------------------------------------
+# Project paths
+# ------------------------------------------------
+data_path: "/CU/HGSC_subtype_deconvolution/Fig3_Snakemake_TEST"
+local_data_path: "/CU/HGSC_subtype_deconvolution/Fig3_Snakemake_TEST/data_local"
+plot_path: "/CU/HGSC_subtype_deconvolution/Fig3_Snakemake_TEST/plots"
 
+# ------------------------------------------------
+# Dataset registry
+# ------------------------------------------------
 datasets:
 
+  # ============================================================
+  # Single-cell reference
+  # ============================================================
   GSE180661:
     type: "singlecell"
     mode: "chunked10x"
     h5_file: "GSE180661_matrix.h5"
-    chunks_dir: "/CU/HGSC_subtype_deconvolution/Fig3_Snakemake/0_data/scRNAseq/GSE180661"
-    meta_file: "/CU/HGSC_subtype_deconvolution/Fig3_Snakemake/0_data/scRNAseq/GSE180661/GSE180661_GEO_cells.tsv.gz"
+    chunks_dir: "/CU/HGSC_subtype_deconvolution/Fig3_Snakemake_TEST/0_data/scRNAseq/GSE180661"
+    meta_file: "/CU/HGSC_subtype_deconvolution/Fig3_Snakemake_TEST/0_data/scRNAseq/GSE180661/GSE180661_GEO_cells.tsv.gz"
     chunk_size: 100000
     sample_n: 100000
     seed: 302
 
+  # ============================================================
+  # TCGA RNA-seq
+  # ============================================================
   TCGA.RNASeqV2_eset:
     type: "bulk"
     mode: "rna_seq"
-    meta_file: "/CU/HGSC_subtype_deconvolution/Fig3_Snakemake/data_local/TCGA/TCGA_OV_survival.tsv"
-    rds_file:  "/CU/HGSC_subtype_deconvolution/Fig3_Snakemake/0_data/sce_objects/TCGA.RNASeqV2_eset.rds"
+    meta_file: "/CU/HGSC_subtype_deconvolution/Fig3_Snakemake_TEST/data_local/TCGA/TCGA_OV_survival.tsv"
+    rds_file: "/CU/HGSC_subtype_deconvolution/Fig3_Snakemake_TEST/0_data/sce_objects/TCGA.RNASeqV2_eset.rds"
+    curatedod_object: "TCGA.RNASeqV2_eset"
 
+  # ============================================================
+  # TCGA microarray
+  # ============================================================
   TCGA_microarray:
     type: "microarray"
     mode: "curatedOD_microarray_local"
-    expr_file: "/CU/HGSC_subtype_deconvolution/Fig3_Snakemake/0_data/sce_objects/TCGA_expr.csv"
-    meta_file: "/CU/HGSC_subtype_deconvolution/Fig3_Snakemake/0_data/sce_objects/TCGA_meta.csv"
-    rds_file:  "/CU/HGSC_subtype_deconvolution/Fig3_Snakemake/0_data/sce_objects/TCGA.rds"
+    expr_file: "/CU/HGSC_subtype_deconvolution/Fig3_Snakemake_TEST/0_data/sce_objects/TCGA_expr.csv"
+    meta_file: "/CU/HGSC_subtype_deconvolution/Fig3_Snakemake_TEST/0_data/sce_objects/TCGA_meta.csv"
+    rds_file: "/CU/HGSC_subtype_deconvolution/Fig3_Snakemake_TEST/0_data/sce_objects/TCGA.rds"
+    curatedod_object: "TCGA_eset"
+
+  # ============================================================
+  # curatedOvarianData microarrays (local exports)
+  # ============================================================
 
   GSE26712:
     type: "bulk"
     mode: "curatedOD_microarray_local"
-    expr_file: "/CU/HGSC_subtype_deconvolution/Fig3_Snakemake/0_data/sce_objects/GSE26712_expr.csv"
-    meta_file: "/CU/HGSC_subtype_deconvolution/Fig3_Snakemake/0_data/sce_objects/GSE26712_meta.csv"
-    rds_file:  "/CU/HGSC_subtype_deconvolution/Fig3_Snakemake/0_data/sce_objects/GSE26712.rds"
+    expr_file: "/CU/HGSC_subtype_deconvolution/Fig3_Snakemake_TEST/0_data/sce_objects/GSE26712_expr.csv"
+    meta_file: "/CU/HGSC_subtype_deconvolution/Fig3_Snakemake_TEST/0_data/sce_objects/GSE26712_meta.csv"
+    rds_file: "/CU/HGSC_subtype_deconvolution/Fig3_Snakemake_TEST/0_data/sce_objects/GSE26712.rds"
+    curatedod_object: "GSE26712_eset"
+
+  GSE32062:
+    type: "bulk"
+    mode: "curatedOD_microarray_local"
+    source_id: "GSE32062.GPL6480"
+    expr_file: "/CU/HGSC_subtype_deconvolution/Fig3_Snakemake_TEST/0_data/sce_objects/GSE32062_expr.csv"
+    meta_file: "/CU/HGSC_subtype_deconvolution/Fig3_Snakemake_TEST/0_data/sce_objects/GSE32062_meta.csv"
+    rds_file: "/CU/HGSC_subtype_deconvolution/Fig3_Snakemake_TEST/0_data/sce_objects/GSE32062.rds"
+    curatedod_object: "GSE32062.GPL6480_eset"
 
   GSE49997:
     type: "bulk"
     mode: "curatedOD_microarray_local"
-    expr_file: "/CU/HGSC_subtype_deconvolution/Fig3_Snakemake/0_data/sce_objects/GSE49997_expr.csv"
-    meta_file: "/CU/HGSC_subtype_deconvolution/Fig3_Snakemake/0_data/sce_objects/GSE49997_meta.csv"
-    rds_file:  "/CU/HGSC_subtype_deconvolution/Fig3_Snakemake/0_data/sce_objects/GSE49997.rds"
+    expr_file: "/CU/HGSC_subtype_deconvolution/Fig3_Snakemake_TEST/0_data/sce_objects/GSE49997_expr.csv"
+    meta_file: "/CU/HGSC_subtype_deconvolution/Fig3_Snakemake_TEST/0_data/sce_objects/GSE49997_meta.csv"
+    rds_file: "/CU/HGSC_subtype_deconvolution/Fig3_Snakemake_TEST/0_data/sce_objects/GSE49997.rds"
+    curatedod_object: "GSE49997_eset"

@@ -1,7 +1,30 @@
 #!/usr/bin/env Rscript
 # ============================================================
-# InstaPrism runner using built-in Ovarian Reference Φ
-# Output structure matches original instamake.R
+# Run InstaPrism deconvolution using built-in Ovarian Reference Φ
+#
+# Purpose:
+#   Execute InstaPrism deconvolution on a single bulk expression
+#   matrix using the inbuilt ovarian reference Φ ("OV"), then
+#   export cell-type proportion estimates and inferred expression
+#   outputs in a Snakemake-friendly format.
+#
+# Inputs (command-line options):
+#   --bulkmatrix   : bulk expression TSV (first column 'Gene',
+#                    remaining columns = samples)
+#   --meta_insta   : output metadata CSV (sample × cell_type mapping)
+#   --counts_insta : output counts CSV (flattened inferred expression)
+#   --prop_df      : output proportion CSV (theta; cell-type fractions)
+#   --h5ad_out     : optional output H5AD file (BuDDI compatibility)
+#
+# Outputs:
+#   - meta_insta   : CSV with columns (sample, cell_type)
+#   - counts_insta : CSV containing flattened Z-array outputs
+#   - prop_df      : CSV of estimated cell-type fractions per tumor
+#   - h5ad_out     : optional H5AD export of the bulk matrix
+#
+# Notes:
+#   - Uses InstaPrism_reference("OV") to load the built-in Φ
+#   - Output structure matches the original instamake.R workflow
 # ============================================================
 
 suppressPackageStartupMessages({
@@ -30,7 +53,7 @@ option_list <- list(
 
 opt <- parse_args(OptionParser(option_list=option_list))
 if (is.null(opt$bulkmatrix))
-  stop("Missing --bulkmatrix")
+  stop("❌ Missing --bulkmatrix")
 
 bulk_file    <- opt$bulkmatrix
 meta_file    <- opt$meta_insta
@@ -50,7 +73,7 @@ reference_filtered <- OV_ref
 message("[OK] Reference loaded with ", nrow(reference_filtered@phi.cs), " genes.")
 
 # ------------------------------------------------------------
-# Load bulk data
+# Load bulk expression matrix
 # ------------------------------------------------------------
 message("[Load] Reading bulk matrix: ", bulk_file)
 bulk <- fread(bulk_file)
@@ -60,7 +83,7 @@ bulk <- as.matrix(bulk)
 rownames(bulk) <- genes
 
 # ------------------------------------------------------------
-# Intersect gene sets
+# Intersect gene sets (bulk ∩ reference)
 # ------------------------------------------------------------
 genes_ref  <- rownames(reference_filtered@phi.cs)
 genes_bulk <- rownames(bulk)
@@ -73,7 +96,7 @@ bulk <- bulk[genes_use, , drop = FALSE]
 reference_filtered@phi.cs <- reference_filtered@phi.cs[genes_use, , drop = FALSE]
 
 # ------------------------------------------------------------
-# Run InstaPrism
+# Run InstaPrism deconvolution
 # ------------------------------------------------------------
 message("[InstaPrism] Running deconvolution...")
 model <- InstaPrism(

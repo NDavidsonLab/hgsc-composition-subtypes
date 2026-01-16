@@ -1,7 +1,28 @@
 #!/usr/bin/env Rscript
 # ============================================================
 # ConsensusOV subtype classifier (simplified, robust version)
-# Always returns 4 subtype probabilities
+#
+# Purpose:
+#   Run consensusOV subtyping on a bulk expression matrix and
+#   return subtype calls with probabilities for all four HGSC
+#   subtypes (IMR, DIF, PRO, MES). This script includes fallback
+#   logic to ensure probabilities are returned even if the
+#   standard consensusOV output is incomplete.
+#
+# Inputs (command-line arguments):
+#   1) bulk_data.tsv : bulk expression matrix (first column 'Gene',
+#                      remaining columns = samples)
+#   2) output_file  : output TSV path
+#
+# Outputs:
+#   - TSV containing:
+#       sample, subtype,
+#       Immunoreactive, Differentiated,
+#       Proliferative, Mesenchymal
+#
+# Notes:
+#   - Gene symbols are mapped to ENTREZ IDs (required by consensusOV)
+#   - Always attempts to return four subtype probabilities
 # ============================================================
 
 suppressPackageStartupMessages({
@@ -11,7 +32,9 @@ suppressPackageStartupMessages({
   library(AnnotationDbi)
 })
 
-# ---- Args ----
+# ------------------------------------------------------------
+# Parse command-line arguments
+# ------------------------------------------------------------
 args <- commandArgs(trailingOnly = TRUE)
 if (length(args) < 2)
   stop("Usage: Rscript consensusOV_bulk.R <bulk_data.tsv> <output_file>")
@@ -21,19 +44,23 @@ out_file  <- args[2]
 
 message("[INFO] Running ConsensusOV for: ", bulk_file)
 
-# ---- Load bulk expression ----
+# ------------------------------------------------------------
+# Load bulk expression matrix
+# ------------------------------------------------------------
 bulk <- fread(bulk_file, colClasses = c(Gene = "character")) |> as.data.frame()
 rownames(bulk) <- bulk$Gene
 bulk$Gene <- NULL
 
-# Convert to numeric and log2 if necessary
+# Convert to numeric and log2-transform if needed
 bulk[] <- lapply(bulk, function(x) as.numeric(as.character(x)))
 if (max(bulk, na.rm = TRUE) > 1000) {
   message("[INFO] Applying log2(x + 1) normalization.")
   bulk <- log2(bulk + 1)
 }
 
-# ---- Map HGNC → Entrez IDs ----
+# ------------------------------------------------------------
+# Map HGNC symbols to ENTREZ IDs
+# ------------------------------------------------------------
 entrez_ids <- mapIds(
   org.Hs.eg.db,
   keys = rownames(bulk),
@@ -45,29 +72,39 @@ entrez_ids <- mapIds(
 keep <- !is.na(entrez_ids)
 bulk <- bulk[keep, , drop = FALSE]
 entrez_ids <- entrez_ids[keep]
+
 message("[INFO] Retained ", length(entrez_ids), " genes with Entrez IDs.")
 
-# ---- Run ConsensusOV ----
+# ------------------------------------------------------------
+# Run ConsensusOV subtyping
+# ------------------------------------------------------------
 cst <- tryCatch({
   consensusOV::get.consensus.subtypes(as.matrix(bulk), entrez_ids)
 }, error = function(e) NULL)
 
-# ---- If missing rf.probs, rebuild manually ----
+# ------------------------------------------------------------
+# Fallback: rebuild probabilities if rf.probs is missing
+# ------------------------------------------------------------
 if (is.null(cst) || is.null(cst$rf.probs)) {
   message("[WARN] No rf.probs returned; rebuilding pairwise matrix manually.")
+
   pw <- consensusOV:::make.pairwise(as.matrix(bulk), entrez_ids)
   pw <- pw[, colSums(is.na(pw)) == 0, drop = FALSE]
+
   rf.model <- consensusOV:::load.rf.model()
   preds <- predict(rf.model, newdata = pw, type = "prob")
+
   subtypes <- colnames(preds)[max.col(preds, ties.method = "first")]
   cst <- list(rf.probs = preds, consensusOV.subtypes = subtypes)
 }
 
-# ---- Prepare output ----
+# ------------------------------------------------------------
+# Assemble subtype probabilities and labels
+# ------------------------------------------------------------
 probs <- cst$rf.probs
-cols_expected <- c("IMR_consensus","DIF_consensus","PRO_consensus","MES_consensus")
+cols_expected <- c("IMR_consensus", "DIF_consensus", "PRO_consensus", "MES_consensus")
 
-# Ensure expected columns exist
+# Ensure all expected probability columns exist
 for (col in cols_expected) {
   if (!col %in% colnames(probs)) probs[, col] <- NA
 }
@@ -81,8 +118,11 @@ subtype_df <- data.frame(
   Mesenchymal    = probs[, "MES_consensus"]
 )
 
-# ---- Save ----
+# ------------------------------------------------------------
+# Write output
+# ------------------------------------------------------------
 outdir <- dirname(out_file)
 if (!dir.exists(outdir)) dir.create(outdir, recursive = TRUE)
+
 fwrite(subtype_df, out_file)
 message("[OK] Saved subtype probabilities → ", out_file)
