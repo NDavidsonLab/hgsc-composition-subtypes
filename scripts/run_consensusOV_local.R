@@ -90,12 +90,16 @@ expr_mat <- as.matrix(expr)
 storage.mode(expr_mat) <- "double"
 
 # ------------------------------------------------------------
-# Optional log2 transformation
+# Conditional log2 transformation (auto-detect linear-scale inputs)
+#   If the matrix maximum exceeds `log2_if_gt`, assume the data are
+#   not log-transformed and convert to log2(expr + 1) for ConsensusOV.
 # ------------------------------------------------------------
 mx <- suppressWarnings(max(expr_mat, na.rm = TRUE))
 if (is.finite(mx) && mx > opt$log2_if_gt) {
-  msg("Converting to log2 scale (max=%.2f).", mx)
+  msg("Applying log2(expr+1): max=%.2f exceeds threshold (log2_if_gt=%.2f).", mx, opt$log2_if_gt)
   expr_mat <- log2(expr_mat + 1)
+} else {
+  msg("Skipping log2 transform: max=%.2f ≤ threshold (log2_if_gt=%.2f).", mx, opt$log2_if_gt)
 }
 
 # Drop rows with non-finite values
