@@ -8,14 +8,16 @@
 #   bulk deconvolution and cross-dataset harmonization.
 #
 # Inputs (from config.yml under datasets[[<dataset_name>]]):
-#   - chunks_dir : directory containing 10x MTX chunks (part_*/)
+#   - chunks_dir : directory containing 10x MTX chunks (part_*/); large matrices
+#                 are split into fixed-size chunks for manageable I/O
 #   - meta_file  : per-cell metadata table (must include cell_id)
-#   - sample_n   : optional downsampling target (cells)
+#   - sample_n   : optional downsampling target (cells) applied after chunking
+#                 to reduce memory/runtime (set to chunk_size to use a full chunk)
 #   - seed       : RNG seed for downsampling
 #
 # Processing:
-#   - (Optional) downsample cells for a lightweight reference
-#   - Harmonize cell type labels into pipeline-wide categories
+#   - Read a 10x chunk (chunking is the primary strategy for large inputs)
+#   - (Optional) downsample cells within the loaded chunk for computational efficiency
 #   - Read a 10x chunk and construct an SCE (counts)
 #   - Basic QC: drop empty barcodes (sum == 0)
 #   - Linear normalization to CPM (not log)
