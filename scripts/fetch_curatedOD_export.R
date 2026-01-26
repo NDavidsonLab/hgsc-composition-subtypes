@@ -81,8 +81,13 @@ if (!exists(obj_name, envir = environment())) {
 obj <- get(obj_name, envir = environment())
 
 # ------------------------------------------------------------
-# Optional: select platform element (if object is a named list)
+# Select platform element if curatedOD object is a multi-platform list
+# (e.g., TCGA or GEO datasets with multiple array platforms)
 # ------------------------------------------------------------
+# Some curatedOD datasets load as platform-keyed lists rather than a
+# single ExpressionSet. In those cases, select the platform specified
+# by `source_id` so downstream steps always receive one ExpressionSet.
+
 if (is.list(obj) && !is.null(names(obj)) && !is.null(source_id) && source_id %in% names(obj)) {
   message("[INFO] Selecting platform element: ", source_id)
   obj <- obj[[source_id]]
