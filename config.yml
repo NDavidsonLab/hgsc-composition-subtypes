@@ -23,9 +23,20 @@ data_path: "/CU/HGSC_subtype_deconvolution/Fig3_Snakemake_TEST"
 local_data_path: "/CU/HGSC_subtype_deconvolution/Fig3_Snakemake_TEST/data_local"
 plot_path: "/CU/HGSC_subtype_deconvolution/Fig3_Snakemake_TEST/plots"
 
+geo_cache_dir: "/CU/HGSC_subtype_deconvolution/Fig3_Snakemake_TEST/data_local/geo_cache"
+
+# only needed if GEO raw count tables use Ensembl IDs and you want SYMBOLs
+ensembl_to_symbol: true
+
 # ------------------------------------------------
 # Dataset registry
 # ------------------------------------------------
+# used_in legend:
+#    - Single Cell reference: split_hdf5_to_mtx --> prepare_singlecell --> master_gene_list
+#    - RNA-seq: fetch_curatedOD_rds --> prepare_rnaseq (CuratedOD or GEO-derived matrices)
+#    - Microarray: fetch_curatedOD_rds --> prepare_curatedOD_microarray
+#    - downstream: run_consensusOV --> run_instaprism --> merge --> plots --> merged_ALL
+
 datasets:
 
   # ============================================================
@@ -40,6 +51,7 @@ datasets:
     chunk_size: 100000
     sample_n: 100000
     seed: 302
+    cleanup_split_stage: true
 
   # ============================================================
   # TCGA RNA-seq
@@ -63,7 +75,7 @@ datasets:
     curatedod_object: "TCGA_eset"
 
   # ============================================================
-  # curatedOvarianData microarrays (local exports)
+  # curatedOvarianData microarrays 
   # ============================================================
 
   GSE26712:
@@ -90,3 +102,13 @@ datasets:
     meta_file: "/CU/HGSC_subtype_deconvolution/Fig3_Snakemake_TEST/0_data/sce_objects/GSE49997_meta.csv"
     rds_file: "/CU/HGSC_subtype_deconvolution/Fig3_Snakemake_TEST/0_data/sce_objects/GSE49997.rds"
     curatedod_object: "GSE49997_eset"
+
+  # ============================================================
+  # RNA-seq from GEO
+  # ============================================================
+
+  GSE240929:
+    type: "bulk"
+    mode: "geo_raw_tar"
+    gse_id: "GSE240929"
+
