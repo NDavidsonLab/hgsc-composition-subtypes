@@ -95,9 +95,13 @@ message("[INFO] InstaPrism rows:  ", nrow(prop))
 message("[INFO] ConsensusOV rows: ", nrow(subs))
 message("[INFO] Merged rows:      ", nrow(merged))
 
-# Optional: warn if join drops a lot
-if (nrow(merged) < 0.8 * min(nrow(prop), nrow(subs))) {
-  message("[WARN] Merge retained <80% of rows; sample IDs may not match across inputs.")
+# Conditional warning: flag substantial sample loss during the inner join
+retained_frac <- nrow(merged) / min(nrow(prop), nrow(subs))
+if (is.finite(retained_frac) && retained_frac < 0.80) {
+  message(sprintf(
+    "[WARN] Merge retained %.1f%% of rows (%d merged; %d prop; %d subtypes). Sample IDs may not match across inputs.",
+    100 * retained_frac, nrow(merged), nrow(prop), nrow(subs)
+  ))
 }
 
 # ------------------------------------------------------------
