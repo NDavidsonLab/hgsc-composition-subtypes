@@ -39,6 +39,40 @@ message("Output dir:    ", out_dir)
 message("top_mad_genes: ", top_mad_genes)
 message("n_pcs:         ", n_pcs)
 
+# ---- Save helpers: PDF + PNG + TIFF ----
+
+save_plot_3fmt <- function(plot, out_dir, stem,
+                           width, height,
+                           dpi_png = 400,
+                           dpi_tiff = 400,
+                           tiff_compression = "lzw") {
+
+  # PDF
+  ggsave(
+    filename = file.path(out_dir, paste0(stem, ".pdf")),
+    plot = plot,
+    width = width, height = height,
+    useDingbats = FALSE
+  )
+
+  # PNG
+  ggsave(
+    filename = file.path(out_dir, paste0(stem, ".png")),
+    plot = plot,
+    width = width, height = height,
+    dpi = dpi_png
+  )
+
+  # TIFF (journals like LZW)
+  ggsave(
+    filename = file.path(out_dir, paste0(stem, ".tiff")),
+    plot = plot,
+    width = width, height = height,
+    dpi = dpi_tiff,
+    compression = tiff_compression
+  )
+}
+
 # ----------------------------
 # Canonicalization helpers
 # ----------------------------
@@ -398,6 +432,142 @@ theme_scatter_facets <- function(base_size = BASE_PA) {
     )
 }
 
+# ============================================================
+# Supplementary tables: PC-celltype correlations (raw + adjusted)
+# Outputs:
+#   - Supp_PC_celltype_spearman_raw.tsv / .csv
+#   - Supp_PC_celltype_spearman_adj.tsv / .csv
+#   - (optional) wide matrices for heatmaps
+# ============================================================
+
+# ---- pick covariates for adjustment (cohort/platform) ----
+# We always have dataset; platform might exist in merged_ALL.csv under different names.
+pick_first_present <- function(df, candidates) {
+  cand <- candidates[candidates %in% colnames(df)]
+  if (length(cand) == 0) return(NA_character_)
+  cand[1]
+}
+
+platform_col <- pick_first_present(meta_use, c("platform", "technology", "assay", "data_type", "type"))
+cohort_col   <- pick_first_present(meta_use, c("cohort", "study", "dataset"))  # dataset is already canonical
+
+# We'll build a covariate data.frame. dataset is the safe default.
+covar_df <- data.frame(dataset = factor(meta_use$dataset))
+if (!is.na(platform_col)) covar_df$platform <- factor(meta_use[[platform_col]])
+if (!is.na(cohort_col) && cohort_col != "dataset") covar_df$cohort <- factor(meta_use[[cohort_col]])
+
+message("[Supp tables] Adjustment covariates: ",
+        paste(colnames(covar_df), collapse = ", "),
+        if (!is.na(platform_col)) paste0(" (platform column = ", platform_col, ")") else " (no platform column detected)")
+
+# ---- PCs to test (cap at 10 to match your plan) ----
+pcs_to_export <- paste0("PC", seq_len(min(n_pcs, 10)))
+pcs_to_export <- pcs_to_export[pcs_to_export %in% colnames(scores)]
+if (length(pcs_to_export) == 0) stop("No PC columns found in scores for supplementary export.")
+
+# ---- Cell types to export (the numeric proportion columns you already detected) ----
+ct_cols_export <- celltype_cols
+ct_cols_export <- ct_cols_export[ct_cols_export %in% colnames(scores)]
+if (length(ct_cols_export) == 0) stop("No cell-type columns found in scores for supplementary export.")
+
+# ---- Spearman helper (raw) ----
+spearman_stats_vec <- function(x, y) {
+  ok <- is.finite(x) & is.finite(y)
+  n  <- sum(ok)
+  if (n < 10) return(list(rho = NA_real_, p = NA_real_, n = n))
+  ct <- suppressWarnings(cor.test(x[ok], y[ok], method = "spearman", exact = FALSE))
+  list(rho = unname(ct$estimate), p = ct$p.value, n = n)
+}
+
+# ---- Residualization helper for adjustment ----
+# Residualize a numeric vector on covariates (dataset/platform/etc.)
+resid_on_covars <- function(y, covars_df) {
+  df <- data.frame(y = y, covars_df)
+  ok <- is.finite(df$y)
+  # require at least some data
+  if (sum(ok) < 10) return(rep(NA_real_, length(y)))
+  fit <- stats::lm(y ~ ., data = df[ok, , drop = FALSE])
+  r <- rep(NA_real_, length(y))
+  r[ok] <- resid(fit)
+  r
+}
+
+# ---- Build RAW correlation table ----
+raw_dt <- rbindlist(lapply(ct_cols_export, function(ct) {
+  rbindlist(lapply(pcs_to_export, function(pc) {
+    st <- spearman_stats_vec(scores[[pc]], scores[[ct]])
+    data.table(
+      pc = pc,
+      cell_type = ct,
+      rho = st$rho,
+      p = st$p,
+      n = st$n
+    )
+  }))
+}))
+
+# ---- Build ADJUSTED correlation table (residualize PC and proportion on covars) ----
+adj_dt <- rbindlist(lapply(ct_cols_export, function(ct) {
+  # residualize the cell-type proportion once
+  ct_res <- resid_on_covars(scores[[ct]], covar_df)
+
+  rbindlist(lapply(pcs_to_export, function(pc) {
+    pc_res <- resid_on_covars(scores[[pc]], covar_df)
+    st <- spearman_stats_vec(pc_res, ct_res)
+    data.table(
+      pc = pc,
+      cell_type = ct,
+      rho_adj = st$rho,
+      p_adj = st$p,
+      n = st$n
+    )
+  }))
+}))
+
+# ---- Merge raw + adjusted into one long table (nice for supplement) ----
+supp_long <- merge(raw_dt, adj_dt, by = c("pc", "cell_type", "n"), all = TRUE)
+
+# Attach a display label if available; otherwise fall back to the raw column name
+if (exists("celltype_labels")) {
+  supp_long[, cell_type_label := ifelse(cell_type %in% names(celltype_labels),
+                                        unname(celltype_labels[cell_type]),
+                                        cell_type)]
+} else {
+  supp_long[, cell_type_label := cell_type]
+}
+
+# Order: PC1..PC10; then by |rho_adj| (or |rho| if no adj)
+supp_long[, pc := factor(pc, levels = pcs_to_export)]
+supp_long <- supp_long[order(pc, -abs(rho_adj), -abs(rho))]
+
+# ---- Write long-form tables ----
+out_raw_tsv <- file.path(out_dir, "Supp_PC_celltype_spearman_raw.tsv")
+out_raw_csv <- file.path(out_dir, "Supp_PC_celltype_spearman_raw.csv")
+out_adj_tsv <- file.path(out_dir, "Supp_PC_celltype_spearman_adj.tsv")
+out_adj_csv <- file.path(out_dir, "Supp_PC_celltype_spearman_adj.csv")
+out_all_tsv <- file.path(out_dir, "Supp_PC_celltype_spearman_raw_plus_adj.tsv")
+out_all_csv <- file.path(out_dir, "Supp_PC_celltype_spearman_raw_plus_adj.csv")
+
+fwrite(raw_dt,  out_raw_tsv, sep = "\t")
+fwrite(raw_dt,  out_raw_csv)
+fwrite(adj_dt,  out_adj_tsv, sep = "\t")
+fwrite(adj_dt,  out_adj_csv)
+fwrite(supp_long, out_all_tsv, sep = "\t")
+fwrite(supp_long, out_all_csv)
+
+message("[Supp tables] Wrote:")
+message(" - ", out_raw_tsv)
+message(" - ", out_adj_tsv)
+message(" - ", out_all_tsv)
+
+# ---- Optional: wide matrices (useful for heatmaps) ----
+# Raw rho matrix
+rho_wide <- dcast(raw_dt, cell_type ~ pc, value.var = "rho")
+rhoadj_wide <- dcast(adj_dt, cell_type ~ pc, value.var = "rho_adj")
+
+fwrite(rho_wide,   file.path(out_dir, "Supp_PC_celltype_rho_matrix.tsv"), sep = "\t")
+fwrite(rhoadj_wide, file.path(out_dir, "Supp_PC_celltype_rhoAdj_matrix.tsv"), sep = "\t")
+
 # ----------------------------
 # Base PCA plot (existing): PC1 vs PC2 colored by subtype
 # ----------------------------
@@ -406,8 +576,38 @@ if (nrow(plot_df) == 0) stop("No rows left to plot after filtering missing subty
 plot_df$subtype_simple <- factor(plot_df$subtype_simple, levels = c("IMR","DIF","PRO","MES"))
 
 # ============================================================
+# Supplementary Fig SX: PCA colored by cohort and by platform
+#   - platform mapping uses CANONICAL dataset IDs in merged_ALL
+# ============================================================
+
+# Microarray cohorts (canonical)
+microarray_sets <- c("GSE26712", "GSE32062", "GSE49997", "TCGA_microarray")
+
+# RNA-seq cohorts (canonical)
+rnaseq_sets <- c("GSE240929", "SCHILDKRAUT", "TCGA_RNASeqV2")
+
+# Sanity check: show what we have and what will be labeled
+message("[Supp Fig SX] Datasets present in plot_df: ",
+        paste(sort(unique(plot_df$dataset)), collapse = ", "))
+
+missing_from_map <- setdiff(unique(plot_df$dataset), c(microarray_sets, rnaseq_sets))
+if (length(missing_from_map) > 0) {
+  message("[Supp Fig SX] WARNING: These datasets are not in platform map and will be labeled Other/Unknown: ",
+          paste(missing_from_map, collapse = ", "))
+}
+
+plot_df$platform_simple <- ifelse(plot_df$dataset %in% microarray_sets, "Microarray",
+                           ifelse(plot_df$dataset %in% rnaseq_sets, "RNA-seq",
+                                  "Other/Unknown"))
+
+plot_df$platform_simple <- factor(plot_df$platform_simple,
+                                  levels = c("Microarray", "RNA-seq", "Other/Unknown"))
+
+message("[Supp Fig SX] Platform counts:")
+print(table(plot_df$platform_simple, useNA = "ifany"))
+
+# ============================================================
 # Quantify how strongly subtype aligns with PC structure
-#   (no circularity: PCs are computed without subtype labels)
 # Outputs:
 #   - Fig4B_PC_subtype_alignment_metrics.csv
 # ============================================================
@@ -520,10 +720,13 @@ p0 <- ggplot(plot_df, aes(PC1, PC2)) +
     color = "Subtype"
   )
 
-ggsave(file.path(out_dir, "Fig4B_PCA_PC1_PC2_subtype.pdf"),
-       p0, width = 7.5, height = 6.5, useDingbats = FALSE)
-ggsave(file.path(out_dir, "Fig4B_PCA_PC1_PC2_subtype.png"),
-       p0, width = 7.5, height = 6.5, dpi = 400)
+save_plot_3fmt(
+  plot = p0,
+  out_dir = out_dir,
+  stem = "Fig4B_PCA_PC1_PC2_subtype",
+  width = 7.5, height = 6.5,
+  dpi_png = 400, dpi_tiff = 400
+)
 
 # ============================================================
 # PCA colored by cell-type proportion (ALL cell types)
@@ -544,14 +747,33 @@ make_long_for_celltypes <- function(df, cell_cols) {
   keep_long
 }
 
+celltype_labels <- c(
+  "T cell"            = "T cell",
+  "B cell"            = "B cell",
+  "monocyte"          = "Monocyte",
+  "dendritic cell"    = "Dendritic cell",
+  "mast cell"         = "Mast cell",
+  "plasma cell"       = "Plasma cell",
+  "endothelial cell"  = "Endothelial cell",
+  "fibroblast"        = "Fibroblast",
+  "malignant"         = "Malignant cell"
+)
+
 long_ct <- make_long_for_celltypes(plot_df, celltype_cols)
 
 # cap to [0,1] if proportions, but don’t force if you have some slight >1 due to scaling
 long_ct$proportion <- pmax(long_ct$proportion, 0)
 long_ct$proportion <- pmin(long_ct$proportion, 1)
 
-# facet ordering: use the column order from merged unless you want to set manually
-long_ct$cell_type <- factor(long_ct$cell_type, levels = celltype_cols)
+# facet ordering - set manually
+celltype_order <- names(celltype_labels)
+
+long_ct$cell_type <- factor(
+  long_ct$cell_type,
+  levels = celltype_order,
+  labels = celltype_labels[celltype_order]
+)
+
 
 pA <- ggplot(long_ct, aes(PC1, PC2, color = proportion)) +
   geom_point(alpha = 0.85, size = 1.6) +
@@ -564,9 +786,10 @@ pA <- ggplot(long_ct, aes(PC1, PC2, color = proportion)) +
   theme_scatter_facets(base_size = BASE_PA) +
   theme(
     legend.position = "right",
-    legend.title = element_text(size = 12 + BUMP),
-    legend.text  = element_text(size = 11 + BUMP),
-    strip.text   = element_text(size = 12 + BUMP)
+    legend.title = element_text(size = 11 + BUMP),
+    legend.text  = element_text(size = 10 + BUMP),
+    strip.text   = element_text(size = 11 + BUMP),
+    panel.spacing.x = unit(0.8, "lines")
   ) +
   labs(
     x = paste0("PC1 (", round(100 * ve[1], 1), "%)"),
@@ -574,10 +797,13 @@ pA <- ggplot(long_ct, aes(PC1, PC2, color = proportion)) +
     color = "Proportion"
   )
 
-ggsave(file.path(out_dir, "Fig4B_PCA_PC1_PC2_byCellTypeProportion_facet.pdf"),
-       pA, width = 10.5, height = 10.0, useDingbats = FALSE)
-ggsave(file.path(out_dir, "Fig4B_PCA_PC1_PC2_byCellTypeProportion_facet.png"),
-       pA, width = 10.5, height = 10.0, dpi = 350)
+save_plot_3fmt(
+  plot = pA,
+  out_dir = out_dir,
+  stem = "Fig4B_PCA_PC1_PC2_byCellTypeProportion_facet",
+  width = 12.5, height = 12.0,
+  dpi_png = 350, dpi_tiff = 350
+)
 
 # ============================================================
 # PCA arrows for selected cell types (fibroblast/monocyte/malignant)
@@ -716,11 +942,13 @@ pB <- ggplot(plot_df, aes(PC1, PC2)) +
     color = NULL
   )
 
-ggsave(file.path(out_dir, "Fig4B_PCA_PC1_PC2_arrows_selectedCellTypes.pdf"),
-       pB, width = 8.0, height = 6.5, useDingbats = FALSE)
-ggsave(file.path(out_dir, "Fig4B_PCA_PC1_PC2_arrows_selectedCellTypes.png"),
-       pB, width = 8.0, height = 6.5, dpi = 400)
-
+save_plot_3fmt(
+  plot = pB,
+  out_dir = out_dir,
+  stem = "Fig4B_PCA_PC1_PC2_arrows_selectedCellTypes",
+  width = 8.0, height = 6.5,
+  dpi_png = 400, dpi_tiff = 400
+)
 
 # ============================================================
 # Combined 1x2 with matched plot-panel widths
@@ -768,10 +996,13 @@ p0_and_pB <- cowplot::plot_grid(
   axis = "tb"
 )
 
-ggsave(file.path(out_dir, "Fig4B_PCA_PC1_PC2_subtype_plus_arrows_COMBINED.pdf"),
-       p0_and_pB, width = 15.0, height = 6.5, useDingbats = FALSE)
-ggsave(file.path(out_dir, "Fig4B_PCA_PC1_PC2_subtype_plus_arrows_COMBINED.png"),
-       p0_and_pB, width = 15.0, height = 6.5, dpi = 400)
+save_plot_3fmt(
+  plot = p0_and_pB,
+  out_dir = out_dir,
+  stem = "Fig4B_PCA_PC1_PC2_subtype_plus_arrows_COMBINED",
+  width = 15.0, height = 6.5,
+  dpi_png = 400, dpi_tiff = 400
+)
 
 # ============================================================
 # Additional PCA panel: subtype-colored vs black-only dots
@@ -796,11 +1027,13 @@ p0_black <- ggplot(plot_df, aes(PC1, PC2)) +
     y = paste0("PC2 (", round(100 * ve[2], 1), "%)")
   )
 
-# Save black-only panel alone
-ggsave(file.path(out_dir, "Fig4B_PCA_PC1_PC2_black.pdf"),
-       p0_black, width = 7.5, height = 6.5, useDingbats = FALSE)
-ggsave(file.path(out_dir, "Fig4B_PCA_PC1_PC2_black.png"),
-       p0_black, width = 7.5, height = 6.5, dpi = 400)
+save_plot_3fmt(
+  plot = p0_black,
+  out_dir = out_dir,
+  stem = "Fig4B_PCA_PC1_PC2_black",
+  width = 7.5, height = 6.5,
+  dpi_png = 400, dpi_tiff = 400
+)
 
 # ---- Combine subtype-colored (with legend column) + black-only (with matching spacer) ----
 suppressPackageStartupMessages({
@@ -844,10 +1077,174 @@ p0_and_black <- cowplot::plot_grid(
   axis = "tb"
 )
 
-ggsave(file.path(out_dir, "Fig4B_PCA_PC1_PC2_subtype_plus_black_COMBINED.pdf"),
-       p0_and_black, width = 15.0, height = 6.5, useDingbats = FALSE)
-ggsave(file.path(out_dir, "Fig4B_PCA_PC1_PC2_subtype_plus_black_COMBINED.png"),
-       p0_and_black, width = 15.0, height = 6.5, dpi = 400)
+save_plot_3fmt(
+  plot = p0_and_black,
+  out_dir = out_dir,
+  stem = "Fig4B_PCA_PC1_PC2_subtype_plus_black_COMBINED",
+  width = 15.0, height = 6.5,
+  dpi_png = 400, dpi_tiff = 400
+)
+
+# ---- Colors ----
+# Many cohorts -> use a qualitative palette with enough distinct values
+cohorts <- sort(unique(plot_df$dataset))
+cohort_pal <- setNames(hue_pal()(length(cohorts)), cohorts)
+
+platform_cols <- c(
+  "Microarray"     = "#6A3D9A",
+  "RNA-seq"        = "#1F4E79",
+  "Other/Unknown"  = "#4D4D4D"
+)
+
+cohort_cols7 <- c(
+  "#3B5BA5",  # muted royal blue 
+  "#6EC1E4",  # soft sky blue 
+  "#2E8B57",  # sea green 
+  "#8BC34A",  # olive green 
+  "#E6B450",  # warm sand / gold 
+  "#D17C5A",  # muted coral 
+  "#7A7A7A"   # neutral gray 
+)
+
+cohorts <- sort(unique(plot_df$dataset))
+stopifnot(length(cohorts) == 7)
+cohort_pal <- setNames(cohort_cols7, cohorts)
+
+# randomize plotting order
+set.seed(1)
+plot_df_plot <- plot_df[sample(nrow(plot_df)), ]
+
+# ---- (A) PCA colored by cohort/dataset ----
+p_cohort <- ggplot(plot_df_plot, aes(PC1, PC2)) +
+  geom_point(aes(color = dataset), alpha = 0.75, size = 2.2) +
+  scale_color_manual(values = cohort_pal, drop = FALSE) +
+  theme_classic(base_size = BASE_P0) +
+  theme(
+    panel.border = element_rect(color = "grey30", fill = NA, linewidth = 0.8),
+    axis.line = element_line(linewidth = 0.6, colour = "grey10"),
+    axis.ticks = element_line(linewidth = 0.6, colour = "grey10"),
+    axis.text  = element_text(size = 18 + BUMP, colour = "grey10"),
+    axis.title = element_text(size = 18 + BUMP, colour = "grey10"),
+    legend.position = "right",
+    legend.title = element_text(size = 18 + BUMP),
+    legend.text  = element_text(size = 16 + BUMP),
+    plot.margin = margin(6, 6, 6, 6)
+  ) +
+  labs(
+    x = paste0("PC1 (", round(100 * ve[1], 1), "%)"),
+    y = paste0("PC2 (", round(100 * ve[2], 1), "%)"),
+    color = "Cohort"
+  )
+
+save_plot_3fmt(
+  plot = p_cohort,
+  out_dir = out_dir,
+  stem = "SuppFigSX_PCA_PC1_PC2_byCohort",
+  width = 10.0, height = 6.5,
+  dpi_png = 400, dpi_tiff = 400
+)
+
+# ---- (B) PCA colored by platform ----
+p_platform <- ggplot(plot_df_plot, aes(PC1, PC2)) +
+  geom_point(aes(color = platform_simple), alpha = 0.75, size = 2.2) +
+  scale_color_manual(values = platform_cols, drop = FALSE) +
+  theme_classic(base_size = BASE_P0) +
+  theme(
+    panel.border = element_rect(color = "grey30", fill = NA, linewidth = 0.8),
+    axis.line = element_line(linewidth = 0.6, colour = "grey10"),
+    axis.ticks = element_line(linewidth = 0.6, colour = "grey10"),
+    axis.text  = element_text(size = 18 + BUMP, colour = "grey10"),
+    axis.title = element_text(size = 18 + BUMP, colour = "grey10"),
+    legend.position = "right",
+    legend.title = element_text(size = 18 + BUMP),
+    legend.text  = element_text(size = 16 + BUMP),
+    plot.margin = margin(6, 6, 6, 6)
+  ) +
+  labs(
+    x = paste0("PC1 (", round(100 * ve[1], 1), "%)"),
+    y = paste0("PC2 (", round(100 * ve[2], 1), "%)"),
+    color = "Platform"
+  )
+
+save_plot_3fmt(
+  plot = p_platform,
+  out_dir = out_dir,
+  stem = "SuppFigSX_PCA_PC1_PC2_byPlatform",
+  width = 10.0, height = 6.5,
+  dpi_png = 400, dpi_tiff = 400
+)
+
+# ---- Side-by-side composite: cohort+legend  | gap | platform+legend ----
+suppressPackageStartupMessages({
+  library(cowplot)
+  library(grid)
+})
+
+# Make borderless versions JUST for legend extraction
+p_cohort_leg <- p_cohort +
+  theme(
+    panel.border = element_blank(),
+    plot.background = element_blank(),
+    panel.background = element_blank(),
+    legend.background = element_blank(),
+    legend.box.background = element_blank()
+  )
+
+p_platform_leg <- p_platform +
+  theme(
+    panel.border = element_blank(),
+    plot.background = element_blank(),
+    panel.background = element_blank(),
+    legend.background = element_blank(),
+    legend.box.background = element_blank()
+  )
+
+legC <- cowplot::get_legend(p_cohort_leg)
+legP <- cowplot::get_legend(p_platform_leg)
+
+# Remove legends from the main panels
+pC_noleg <- p_cohort   + theme(legend.position = "none")
+pP_noleg <- p_platform + theme(legend.position = "none")
+
+# Put each plot next to its own legend
+# (use the SAME legend width so the plot areas match)
+LEG_W <- 0.55   # increase if labels are long / font is big
+GAP_W <- 0.05
+
+pC_block <- cowplot::plot_grid(
+  pC_noleg, legC,
+  ncol = 2,
+  rel_widths = c(1, LEG_W),
+  align = "h"
+)
+
+pP_block <- cowplot::plot_grid(
+  pP_noleg, legP,
+  ncol = 2,
+  rel_widths = c(1, LEG_W),
+  align = "h"
+)
+
+# Combine with a spacer column in the middle
+p_cohort_platform <- cowplot::plot_grid(
+  pC_block,
+  grid::nullGrob(),
+  pP_block,
+  ncol = 3,
+  rel_widths = c(1, GAP_W, 1),
+  align = "hv",
+  axis = "tb"
+)
+
+save_plot_3fmt(
+  plot = p_cohort_platform,
+  out_dir = out_dir,
+  stem = "SuppFigSX_PCA_PC1_PC2_byCohort_plus_byPlatform_COMBINED",
+  width = 20.0, height = 6.5,
+  dpi_png = 400, dpi_tiff = 400
+)
+
+message("[Supp Fig SX] Wrote: SuppFigSX_PCA_PC1_PC2_byCohort_plus_byPlatform_COMBINED.{pdf,png,tiff}")
 
 message("\n✅ Done.")
 message("Wrote:")

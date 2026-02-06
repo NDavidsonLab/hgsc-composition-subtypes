@@ -59,18 +59,7 @@ excluded_cols <- c(
 cell_cols <- setdiff(colnames(merged), excluded_cols)
 if (length(cell_cols) == 0) stop("No cell-type columns detected in: ", merged_in)
 
-merged_long <- merged |>
-  pivot_longer(cols = all_of(cell_cols), names_to = "cell_type", values_to = "proportion") |>
-  filter(!is.na(subtype) & !is.na(proportion))
-
-merged_long <- apply_hgsc_factors(
-  merged_long,
-  subtype_col  = "subtype",
-  celltype_col = "cell_type"
-) |>
-  filter(!is.na(subtype), !is.na(cell_type))
-
-# (Optional) facet y-max forcing — keep your existing hardwired values
+# facet y-max forcing — keep existing hardwired values
 ymax_by_celltype <- c(
   "T cell"           = 0.20,
   "B cell"           = 0.06,
@@ -83,31 +72,72 @@ ymax_by_celltype <- c(
   "malignant"        = 0.80
 )
 
-# Note: your helper likely defines `celltype_levels`; if not, infer:
+# long format
+merged_long <- merged |>
+  tidyr::pivot_longer(
+    cols = dplyr::all_of(cell_cols),
+    names_to = "cell_type",
+    values_to = "proportion"
+  ) |>
+  dplyr::filter(!is.na(subtype), !is.na(proportion)) |>
+  apply_hgsc_factors(
+    subtype_col  = "subtype",
+    celltype_col = "cell_type"
+  ) |>
+  dplyr::filter(!is.na(subtype), !is.na(cell_type))
+
+# ensure subtype order (ConsensusOV)
+merged_long <- merged_long |>
+  dplyr::mutate(
+    subtype = factor(as.character(subtype), levels = subtype_levels)
+  ) |>
+  dplyr::filter(!is.na(subtype))  # drop anything not IMR/DIF/PRO/MES
+
+# dummy rows for y-max forcing (only for cell types that have a defined ymax)
 ct_levels <- levels(merged_long$cell_type)
-if (is.null(ct_levels)) ct_levels <- sort(unique(as.character(merged_long$cell_type)))
+if (is.null(ct_levels) || length(ct_levels) == 0) {
+  ct_levels <- sort(unique(as.character(merged_long$cell_type)))
+}
+
+ct_with_ymax <- intersect(as.character(ct_levels), names(ymax_by_celltype))
 
 dummy <- tibble::tibble(
-  subtype    = factor(rep(levels(merged_long$subtype)[1], length(ct_levels)), levels = levels(merged_long$subtype)),
-  cell_type  = factor(ct_levels, levels = ct_levels),
-  proportion = unname(ymax_by_celltype[ct_levels])
+  subtype    = factor(rep(subtype_levels[1], length(ct_with_ymax)), levels = subtype_levels),
+  cell_type  = factor(ct_with_ymax, levels = ct_levels),
+  proportion = unname(ymax_by_celltype[ct_with_ymax])
 )
 
-plot_df <- bind_rows(merged_long, dummy)
+plot_df <- dplyr::bind_rows(merged_long, dummy)
+
+set.seed(1)  # deterministic jitter
 
 p <- ggplot(plot_df, aes(x = subtype, y = proportion, fill = subtype)) +
-  geom_boxplot(outlier.shape = NA, alpha = 0.85, color = "gray30") +
-  geom_jitter(width = 0.2, alpha = 0.25, size = 0.6) +
+  geom_boxplot(
+    outlier.shape = NA,
+    width = 0.70,
+    alpha = 0.88,
+    linewidth = 0.55,
+    colour = "grey20"
+  ) +
+  geom_point(
+    position = position_jitter(width = 0.14, height = 0, seed = 1),
+    alpha = 0.25,
+    size = 0.65,
+    shape = 16,
+    colour = "grey10"
+  ) +
   scale_fill_subtype() +
   facet_wrap(~ cell_type, ncol = 3, scales = "free_y") +
-  theme_hgsc_fig(base_size = 16) +
+  theme_scatter_facets(base_size = 18) +
   theme(
-    legend.position = "none",
-    strip.text = element_text(size = 12, face = "plain"),
-    axis.title = element_blank(),
-    plot.title = element_text(hjust = 0.5, face = "plain")
+    # you can tune these if you want even tighter facets
+    strip.text = element_text(size = 16),
+    axis.text.x = element_text(size = 14),
+    axis.text.y = element_text(size = 16),
+    plot.title  = element_text(hjust = 0.5, face = "plain", size = 6)
   ) +
   labs(title = dataset_label, x = NULL, y = NULL)
+
 
 ggsave(out_pdf,  p, width = 8, height = 8, units = "in", useDingbats = FALSE)
 ggsave(out_tiff, p, width = 8, height = 8, units = "in", dpi = 600, compression = "lzw")

@@ -8,29 +8,54 @@ suppressPackageStartupMessages({
 # --------------------------
 # 1) Global theme
 # --------------------------
-theme_hgsc_fig <- function(base_size = 14) {
-  theme_minimal(base_size = base_size) +
-    theme(
-      panel.grid.minor = element_blank(),
-      panel.grid.major.x = element_blank(),
-      axis.text.x = element_text(angle = 45, hjust = 1),
-      strip.text = element_text(face = "bold"),
-      plot.title = element_text(face = "bold"),
-      legend.title = element_text(face = "bold")
-    )
-}
 
 # --------------------------
-# 2) ConsensusOV subtype palette (your existing)
+# ConsensusOV subtype palette
 # --------------------------
 subtype_levels <- c("IMR", "DIF", "PRO", "MES")
 
 subtype_colors <- c(
-  "IMR" = "#2166AC",
-  "DIF" = "#92C5DE",
-  "PRO" = "#F4A582",
-  "MES" = "#B2182B"
+  IMR = "#6A3D9A",
+  DIF = "#4D4D4D",
+  PRO = "#1F4E79",
+  MES = "#8C2D23"
 )
+
+scale_fill_subtype <- function(...) {
+  ggplot2::scale_fill_manual(
+    values = subtype_colors,
+    breaks = subtype_levels,
+    drop   = FALSE,
+    ...
+  )
+}
+
+
+# --------------------------
+# Theme to match scatter facets
+# --------------------------
+theme_scatter_facets <- function(base_size = 24) {
+  ggplot2::theme_classic(base_size = base_size) +
+    ggplot2::theme(
+      strip.background = ggplot2::element_blank(),
+      strip.text = ggplot2::element_text(face = "plain", size = base_size * 0.70),
+
+      panel.border = ggplot2::element_rect(fill = NA, colour = "grey30", linewidth = 0.6),
+
+      axis.line = ggplot2::element_line(linewidth = 0.6, colour = "grey10"),
+      axis.ticks = ggplot2::element_line(linewidth = 0.6, colour = "grey10"),
+      axis.ticks.length = grid::unit(2.5, "pt"),
+      axis.text = ggplot2::element_text(size = base_size * 0.75, colour = "grey10"),
+
+      axis.title = ggplot2::element_blank(),
+      legend.position = "none",
+      plot.background = ggplot2::element_rect(fill = NA, colour = NA),
+
+      # avoid weird gaps in faceting
+      plot.margin = ggplot2::margin(10, 10, 10, 10),
+      panel.spacing = grid::unit(0.35, "lines")
+    )
+}
 
 # --------------------------
 # 3) Cell-type ordering + colors
@@ -38,27 +63,28 @@ subtype_colors <- c(
 # --------------------------
 celltype_levels <- c(
   "T cell", "B cell", "Monocyte",
-  "Dendritic cell", "Endothelial cell", "Fibroblast",
-  "Mast cell", "Plasma cell", "Malignant cell"
+  "Dendritic cell", "Mast cell", "Plasma cell",
+  "Endothelial cell", "Fibroblast", "Malignant cell"
 )
 
-# Colorblind-friendly palette (Okabe–Ito base + a couple close-by tweaks)
-# https://jfly.uni-koeln.de/color/ (reference for Okabe–Ito)
+# Colorblind- & print-friendly palette
+# Tuned for stronger hue + luminance separation
+
 celltype_colors <- c(
-  # immune-ish blues (3 distinct)
-  "T cell"          = "#0072B2",  # blue
-  "B cell"          = "#56B4E9",  # sky blue
-  "Monocyte"        = "#1F78B4",  # deeper blue (still distinct)
+  # immune: blues (clearly separated)
+  "T cell"           = "#0072B2",  # strong Okabe–Ito blue
+  "B cell"           = "#56B4E9",  # light cyan-blue
+  "Monocyte"         = "#08306B",  # deep navy (very distinct)
 
-  # stromal-ish greens (3 distinct)
-  "Dendritic cell"  = "#009E73",  # bluish green
-  "Endothelial cell"= "#66A61E",  # green
-  "Fibroblast"      = "#1B9E77",  # teal-green
+  # immune: greens (spread across green space)
+  "Dendritic cell"   = "#009E73",  # bluish green (Okabe–Ito)
+  "Mast cell"        = "#66A61E",  # yellow-green (ColorBrewer)
+  "Plasma cell"      = "#1B7837",  # dark green (high contrast)
 
-  # bottom row: immune-adjacent + malignant highlight
-  "Mast cell"       = "#E69F00",  # orange
-  "Plasma cell"     = "#F0E442",  # yellow (high contrast; prints ok)
-  "Malignant cell"  = "#CC79A7"   # reddish purple
+  # stromal + malignant
+  "Endothelial cell" = "#D55E00",  # vermillion (better than orange for print)
+  "Fibroblast"       = "#C9A000",  # darker ochre yellow (print-safe)
+  "Malignant cell"   = "#CC79A7"   # reddish purple (Okabe–Ito)
 )
 
 # --------------------------

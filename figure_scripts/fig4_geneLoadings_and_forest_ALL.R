@@ -30,6 +30,8 @@ suppressPackageStartupMessages({
   library(irlba)
   library(ggplot2)
   library(dplyr)
+  library(fgsea)
+  library(msigdbr)
 })
 
 args <- commandArgs(trailingOnly = TRUE)
@@ -50,11 +52,20 @@ if (!dir.exists(out_dir)) {
        "\nCheck permissions and that the parent path exists.")
 }
 
+
 message("Input dir:     ", in_dir)
 message("Merged dir:    ", merged_dir)
 message("Output dir:    ", out_dir)
 message("top_mad_genes: ", top_mad_genes)
 message("n_pcs:         ", n_pcs)
+
+# ---- Save helpers ----
+save_3fmt <- function(p, prefix, width, height, dpi = 600) {
+  ggsave(paste0(prefix, ".pdf"),  p, width = width, height = height, useDingbats = FALSE)
+  ggsave(paste0(prefix, ".png"),  p, width = width, height = height, dpi = dpi)
+  ggsave(paste0(prefix, ".tiff"), p, width = width, height = height,
+         dpi = dpi, device = "tiff", compression = "lzw")
+}
 
 # ----------------------------
 # Canonicalization helpers
@@ -298,9 +309,55 @@ loadings <- as.data.frame(pca$rotation)
 loadings$gene <- colnames(X)
 if (all(grepl("^[0-9]+$", loadings$gene))) stop("Loadings gene names are numeric; colnames(X) are wrong.")
 
+# ---- Export top +/- loadings per PC 
+
+export_top_loadings_per_pc <- function(load_df, pcs, top_n = 50, out_file) {
+  stopifnot("gene" %in% names(load_df))
+  out_list <- list()
+
+  for (pc in pcs) {
+    if (!(pc %in% names(load_df))) next
+
+    tmp <- data.table(
+      pc      = pc,
+      gene    = as.character(load_df$gene),
+      loading = as.numeric(load_df[[pc]])
+    )
+    tmp <- tmp[is.finite(loading)]
+
+    # top positive
+    pos <- tmp[order(-loading)][1:min(top_n, .N)]
+    pos[, direction := "positive"]
+
+    # top negative (most negative values)
+    neg <- tmp[order(loading)][1:min(top_n, .N)]
+    neg[, direction := "negative"]
+
+    out_list[[pc]] <- rbind(pos, neg, fill = TRUE)
+  }
+
+  out_dt <- rbindlist(out_list, fill = TRUE)
+  # Nice ordering in the TSV
+  out_dt <- out_dt[order(pc, direction, ifelse(direction == "positive", -loading, loading))]
+
+  fwrite(out_dt, out_file, sep = "\t")
+  out_dt
+}
+
+pc_all <- paste0("PC", seq_len(n_pcs))
+top_loadings_out <- file.path(out_dir, "pca_loadings_top50pos_top50neg_perPC.tsv")
+export_top_loadings_per_pc(loadings, pcs = pc_all, top_n = 50, out_file = top_loadings_out)
+message("WROTE: ", top_loadings_out)
+
 loadings_out <- file.path(out_dir, "pca_loadings_with_genes.tsv")
 loadings$gene <- as.character(loadings$gene)
 fwrite(loadings, loadings_out, sep = "\t")
+
+
+# re-add this (so chk exists)
+chk <- fread(loadings_out, nrows = 5)
+message("WROTE: ", loadings_out)
+message("On-disk gene head: ", paste(chk$gene, collapse = ", "))
 
 # keep variance explained (useful downstream; harmless)
 fwrite(data.table(PC = paste0("PC", seq_along(ve)), var_explained = ve),
@@ -494,8 +551,7 @@ make_forest_plot <- function(meta_dt, pc_label, out_prefix,
     ) +
     labs(x = paste0(pc_label, " association \n (random-effects Spearman \u03c1)"))
 
-  ggsave(paste0(out_prefix, ".pdf"), p, width = 5.5, height = H, useDingbats = FALSE)
-  ggsave(paste0(out_prefix, ".png"), p, width = 5.5, height = H, dpi = 600)
+  save_3fmt(p, out_prefix, width = 5.5, height = H, dpi = 600)
 
   invisible(p)
 }
@@ -538,9 +594,61 @@ if (!("gene" %in% colnames(loadings2))) {
 }
 loadings2$gene <- as.character(loadings2$gene)
 
-k <- 10
+k <- 8
 
-make_loading_lollipop <- function(df, pc_col, k = 10,
+make_loading_lollipop_PC1 <- function(df, pc_col = "PC1", k = 8,
+                                      color = "#000000",
+                                      out_prefix = file.path(out_dir, "Fig4C_PC1")) {
+
+  if (!(pc_col %in% colnames(df))) {
+    stop("Loadings file must contain column '", pc_col, "'. Found: ",
+         paste(colnames(df), collapse = ", "))
+  }
+
+  tmp <- df[, .(gene, loading = as.numeric(get(pc_col)))]
+  tmp <- tmp[is.finite(tmp$loading), ]
+
+  # take top k by absolute magnitude
+  tmp <- tmp[order(abs(tmp$loading), decreasing = TRUE), ][1:k]
+
+  # order for plotting (small → large)
+  tmp <- tmp[order(tmp$loading), ]
+  tmp$gene <- factor(tmp$gene, levels = tmp$gene)
+
+  fwrite(tmp, paste0(out_prefix, "_loadings_top.tsv"), sep = "\t")
+
+  p <- ggplot(tmp, aes(x = loading, y = gene)) +
+    geom_vline(xintercept = 0, linetype = "dashed",
+               linewidth = 0.85, color = "grey60") +
+    geom_segment(aes(x = 0, xend = loading, yend = gene),
+                 linewidth = 0.8, color = "grey70") +
+    geom_point(size = 5, color = color) +
+scale_x_continuous(
+  breaks = c(-0.15, -0.05, 0.05)
+) +
+coord_cartesian(xlim = c(-0.2, 0.1)) +
+    theme_bw() +
+    theme(
+      axis.title.x = element_text(size = 24),
+      axis.title.y = element_blank(),
+      axis.text.x  = element_text(size = 20),
+      axis.text.y  = element_text(size = 18),
+      panel.grid.major.y = element_blank(),
+      panel.grid.minor   = element_blank(),
+      panel.border = element_rect(color = "black", fill = NA, linewidth = 1.0),
+      axis.line    = element_blank(),
+      axis.ticks.y = element_blank(),
+      plot.margin  = margin(8, 8, 8, 8)
+    ) +
+    labs(x = "PC1 loading")
+
+  save_3fmt(p, paste0(out_prefix, "_loadings"),
+            width = 4.5, height = 3.5, dpi = 600)
+
+  invisible(tmp)
+}
+
+make_loading_lollipop <- function(df, pc_col, k = 8,
                                  pos_color = "#000000",
                                  neg_color = "#000000",
                                  out_prefix = file.path(out_dir, paste0("Fig4C_", pc_col))) {
@@ -581,8 +689,9 @@ make_loading_lollipop <- function(df, pc_col, k = 10,
       guide = "none"
     ) + 
 scale_x_continuous(
-  breaks = c(-0.10, -0.05, 0, 0.05)
+  breaks = c(-0.15, -0.05, 0.05)
 ) +
+coord_cartesian(xlim = c(-0.2, 0.1)) +
     theme_bw() +
     theme(
       axis.title.x = element_text(size = 24),
@@ -598,17 +707,153 @@ scale_x_continuous(
     ) +
     labs(x = paste0(pc_col, " loading"))
 
-  ggsave(paste0(out_prefix, "_loadings.pdf"),
-         p, width = 4.5, height = 6.5, useDingbats = FALSE)
-  ggsave(paste0(out_prefix, "_loadings.png"),
-         p, width = 4.5, height = 6.5, dpi = 600)
+  save_3fmt(p, paste0(out_prefix, "_loadings"), width = 4.5, height = 5.5, dpi = 600)
 
   invisible(out_tbl)
 }
 
-make_loading_lollipop(loadings2, "PC1", k = k, out_prefix = file.path(out_dir, "Fig4C_PC1"))
+make_loading_lollipop_PC1(loadings2, k = 10,
+                          out_prefix = file.path(out_dir, "Fig4C_PC1"))
 make_loading_lollipop(loadings2, "PC2", k = k, out_prefix = file.path(out_dir, "Fig4C_PC2"))
 
 message("\n✅ Fig4C complete. Outputs in: ", out_dir)
 message(" - Fig4C_PC1_loadings.pdf/png + TSV")
 message(" - Fig4C_PC2_loadings.pdf/png + TSV")
+
+# ============================================================
+# Fig4C-pathways: GSEA on PC loadings (Hallmark + Reactome)
+#   - ranks genes by PC loading
+#   - outputs TSV + dotplot for PC1/PC2
+# ============================================================
+
+if (!requireNamespace("fgsea", quietly = TRUE) ||
+    !requireNamespace("msigdbr", quietly = TRUE)) {
+  stop("Need packages fgsea + msigdbr for pathway analysis. Install them in the container.")
+}
+
+# Build gene ranks (named numeric vector) for a PC column
+make_ranks <- function(load_df, pc_col) {
+  r <- load_df[[pc_col]]
+  names(r) <- load_df$gene
+  r <- r[is.finite(r)]
+  # if duplicate gene symbols exist, keep the max absolute loading
+  r <- tapply(r, names(r), function(v) v[which.max(abs(v))])
+  r <- sort(r, decreasing = TRUE)
+  r
+}
+
+# MSigDB gene sets (human symbols; assumes your loadings genes are symbols)
+hallmark <- msigdbr(species = "Homo sapiens", category = "H") |>
+  dplyr::select(gs_name, gene_symbol)
+
+reactome <- msigdbr(species = "Homo sapiens", category = "C2", subcategory = "CP:REACTOME") |>
+  dplyr::select(gs_name, gene_symbol)
+
+to_pathways <- function(df) split(df$gene_symbol, df$gs_name)
+
+pathways_H <- to_pathways(hallmark)
+pathways_R <- to_pathways(reactome)
+
+run_fgsea <- function(ranks, pathways, label, pc_label) {
+  fg <- fgsea::fgseaMultilevel(
+    pathways = pathways,
+    stats    = ranks,
+    minSize  = 10,
+    maxSize  = 500
+  )
+  fg <- as.data.table(fg)[order(padj, -abs(NES))]
+  out_tsv <- file.path(out_dir, paste0("Fig4C_GSEA_", label, "_", pc_label, ".tsv"))
+  fwrite(fg, out_tsv, sep = "\t")
+  message("WROTE: ", out_tsv)
+  fg
+}
+
+plot_fgsea_dot <- function(fg, label, pc_label, top_n = 6) {
+  if (!nrow(fg)) return(NULL)
+  # take top positive and top negative by padj, then by |NES|
+  fg_pos <- fg[NES > 0][order(padj, -NES)][1:min(top_n, .N)]
+  fg_neg <- fg[NES < 0][order(padj,  NES)][1:min(top_n, .N)]
+  sub <- rbind(fg_pos, fg_neg)
+  if (!nrow(sub)) return(NULL)
+
+  # remove Hallmark prefix for nicer labels
+  sub[, pathway := gsub("^HALLMARK_", "", pathway)]
+
+  sub[, pathway := factor(pathway, levels = pathway[order(NES)])]
+  p <- ggplot(sub, aes(x = NES, y = pathway, size = -log10(padj))) +
+    geom_point() +
+    geom_vline(xintercept = 0, linetype = "dashed", linewidth = 0.8, color = "grey60") +
+    scale_size_continuous(range = c(2, 8)) +
+    theme_bw() +
+    theme(
+      axis.title.y = element_blank(),
+      axis.title.x = element_text(size = 26),
+      axis.text.y  = element_text(size = 22),
+      axis.text.x  = element_text(size = 22),
+
+      legend.title = element_text(size = 22),
+      legend.text  = element_text(size = 20),
+      legend.key.size = unit(0.6, "cm"),
+
+      panel.grid.major.y = element_blank(),
+      panel.border = element_rect(color = "black", fill = NA, linewidth = 1.0),
+      panel.grid.minor   = element_blank(),
+      plot.margin  = margin(8, 8, 8, 8)
+    ) +
+    labs(
+      x = "NES",
+      title = paste0(pc_label, " GSEA: ", label),
+      size  = expression(-log[10]("FDR"))
+    )
+
+  prefix <- file.path(out_dir, paste0("Fig4C_GSEA_", label, "_", pc_label))
+  save_3fmt(p, prefix, width = 12.0, height = 5.5, dpi = 600)
+  invisible(p)
+}
+
+# ---- Export top pathways tables ----
+
+export_top_pathways <- function(fg, label, pc_label, top_n = 25, out_dir) {
+  fg <- as.data.table(fg)
+  if (!nrow(fg)) return(invisible(NULL))
+
+  # Keep naming consistent with your dotplot cleanup
+  fg[, pathway_clean := if (label == "Hallmark") gsub("^HALLMARK_", "", pathway) else pathway]
+
+  # Top positive and top negative separately (by FDR, then effect size)
+  fg_pos <- fg[NES > 0][order(padj, -NES)][1:min(top_n, .N)]
+  fg_neg <- fg[NES < 0][order(padj,  NES)][1:min(top_n, .N)]
+
+  out <- rbind(
+    fg_pos[, .(label = label, pc = pc_label, direction = "positive",
+               pathway = pathway_clean, NES, padj, pval, size, leadingEdge)],
+    fg_neg[, .(label = label, pc = pc_label, direction = "negative",
+               pathway = pathway_clean, NES, padj, pval, size, leadingEdge)],
+    fill = TRUE
+  )
+
+  out_file <- file.path(out_dir, paste0("Fig4C_GSEA_TOP", top_n, "_", label, "_", pc_label, ".tsv"))
+  fwrite(out, out_file, sep = "\t")
+  message("WROTE: ", out_file)
+  invisible(out)
+}
+
+# ranks from loadings2 (already loaded from disk)
+r_PC1 <- make_ranks(loadings2, "PC1")
+r_PC2 <- make_ranks(loadings2, "PC2")
+
+fg1H <- run_fgsea(r_PC1, pathways_H, "Hallmark", "PC1")
+fg2H <- run_fgsea(r_PC2, pathways_H, "Hallmark", "PC2")
+fg1R <- run_fgsea(r_PC1, pathways_R, "Reactome", "PC1")
+fg2R <- run_fgsea(r_PC2, pathways_R, "Reactome", "PC2")
+
+# Export compact top-25 tables (in addition to full fgsea TSVs)
+export_top_pathways(fg1H, "Hallmark", "PC1", top_n = 25, out_dir = out_dir)
+export_top_pathways(fg2H, "Hallmark", "PC2", top_n = 25, out_dir = out_dir)
+export_top_pathways(fg1R, "Reactome", "PC1", top_n = 25, out_dir = out_dir)
+export_top_pathways(fg2R, "Reactome", "PC2", top_n = 25, out_dir = out_dir)
+
+plot_fgsea_dot(fg1H, "Hallmark", "PC1")
+plot_fgsea_dot(fg2H, "Hallmark", "PC2")
+plot_fgsea_dot(fg1R, "Reactome", "PC1")
+plot_fgsea_dot(fg2R, "Reactome", "PC2")

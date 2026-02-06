@@ -28,13 +28,14 @@ get_script_dir <- function() {
   if (length(hit) > 0) return(dirname(normalizePath(sub("^--file=", "", hit[1]))))
   getwd()
 }
+
 script_dir <- get_script_dir()
 source(file.path(script_dir, "plot_helpers.R"))
 
 # ---- Args ----
 args <- commandArgs(trailingOnly = TRUE)
 if (length(args) < 5) {
-  stop(
+  stop( 
     "Usage:\n",
     "  Rscript plot_InstaPrism_vs_ConsensusOV.R <dataset_label> <merged_csv> <out_pdf> <out_tiff> <out_png>\n"
   )
@@ -71,37 +72,58 @@ if (all(prob_cols_long %in% colnames(merged))) {
   )
 }
 
-# ---- Detect cell-type columns ----
-excluded_cols <- c("sample", "subtype", "consensusOV", "source", "margin", prob_cols_long, prob_cols_short)
-cell_cols <- setdiff(colnames(merged), excluded_cols)
-# Worked for all
-# excluded_cols <- c(
-#  # NEW: metadata columns present in merged_ALL.csv
-#  "dataset", "sample_global",
-#  # existing exclusions
-#  "sample", "subtype", "consensusOV", "source", "margin",
-# prob_cols_long, prob_cols_short
-#)
-cell_cols <- setdiff(colnames(merged), excluded_cols)
+# ---- Ensure plain data.frame (avoids data.table column-selection quirks) ----
+merged <- as.data.frame(merged)
 
-if (length(cell_cols) == 0) stop("No cell-type columns detected; check merged file column names.")
+# ---- Identify probability columns (your existing logic) ----
+# prob_cols should already exist by the time this runs.
+# If you have prob_cols_long / prob_cols_short, keep them—just ensure prob_cols is defined.
+# e.g. prob_cols <- intersect(c("IMR","DIF","PRO","MES"), names(merged))
+
+# ---- Detect cell-type columns robustly ----
+# Columns that are *not* cell-type proportions (metadata + subtype probs)
+excluded_cols <- unique(c(
+  # common metadata (some may not exist in some merged files)
+  "dataset", "sample", "sample_global", "subtype", "consensusOV", "source", "margin",
+  # subtype probability columns (either form)
+  prob_cols_long, prob_cols_short, prob_cols
+))
+excluded_cols <- intersect(excluded_cols, names(merged))  # only keep those that exist
+
+# candidate cell-type columns = everything else
+cell_cols <- setdiff(names(merged), excluded_cols)
+
+# keep only numeric columns (prevents dataset/IDs from sneaking in)
+cell_cols <- cell_cols[vapply(merged[cell_cols], is.numeric, logical(1))]
+
+if (length(cell_cols) == 0) {
+  stop("No numeric cell-type columns detected after exclusions. Check merged file column names.")
+}
 
 # ---- Long format ----
 merged_long <- merged |>
-  pivot_longer(cols = all_of(cell_cols), names_to = "cell_type", values_to = "proportion") |>
-  pivot_longer(cols = all_of(prob_cols), names_to = "subtype_label", values_to = "probability") |>
-  filter(!is.na(probability) & !is.na(proportion))
+  tidyr::pivot_longer(
+    cols = all_of(cell_cols),
+    names_to = "cell_type",
+    values_to = "proportion"
+  ) |>
+  tidyr::pivot_longer(
+    cols = all_of(prob_cols),
+    names_to = "subtype_label",
+    values_to = "probability"
+  ) |>
+  dplyr::filter(is.finite(probability), is.finite(proportion))
 
 # ---- Harmonize using helpers (subtype/celltype ordering + naming) ----
 merged_long <- merged_long |>
-  mutate(subtype = subtype_label) |>
+  dplyr::mutate(subtype = subtype_label) |>
   apply_hgsc_factors(subtype_col = "subtype", celltype_col = "cell_type") |>
-  filter(!is.na(subtype), !is.na(cell_type))
+  dplyr::filter(!is.na(subtype), !is.na(cell_type))
 
-merged_long$subtype <- factor(as.character(merged_long$subtype), levels = c("IMR", "DIF", "PRO", "MES"))
-
+merged_long$subtype <- factor(as.character(merged_long$subtype),
+                              levels = c("IMR", "DIF", "PRO", "MES"))
 # ---- Theme: classic axes + panel border per facet ----
-theme_scatter_facets <- function(base_size = 14) {
+theme_scatter_facets <- function(base_size = 24) {
   theme_classic(base_size = base_size) +
     theme(
       strip.background = element_blank(),
@@ -112,15 +134,31 @@ theme_scatter_facets <- function(base_size = 14) {
       axis.line = element_line(linewidth = 0.6, colour = "grey10"),
       axis.ticks = element_line(linewidth = 0.6, colour = "grey10"),
       axis.ticks.length = unit(2.5, "pt"),
-      axis.text = element_text(size = base_size * 0.80, colour = "grey10"),
+      axis.text = element_text(size = base_size * 0.75, colour = "grey10"),
 
       axis.title = element_blank(),
       legend.position = "none",
       plot.background = element_rect(fill = NA, colour = NA),
 
       # IMPORTANT: avoid per-plot margins (causes gaps between the 9 small plots)
-      plot.margin = margin(0, 0, 0, 0)
+      plot.margin = margin(10, 10, 10, 10)
     )
+}
+
+round_up <- function(x, step) {
+  ceiling(x / step) * step
+}
+
+three_ticks <- function(xmax_raw) {
+  if (!is.finite(xmax_raw) || xmax_raw <= 0) {
+    xmax <- 1
+  } else if (xmax_raw <= 0.1) {
+    xmax <- round_up(xmax_raw, 0.02)
+  } else {
+    xmax <- round_up(xmax_raw, 0.05)
+  }
+
+  c(0, xmax / 2, xmax)
 }
 
 # ---- Build one subtype block (3x3 independent x-scales, y fixed 0..1) ----
@@ -134,9 +172,9 @@ make_subtype_plot <- function(st) {
     d <- df_st %>% filter(cell_type == ct)
 
     # per-cell-type x max, start 0, small headroom
-    xmax <- suppressWarnings(max(d$proportion, na.rm = TRUE))
-    if (!is.finite(xmax)) xmax <- 1
-    xmax <- xmax * 1.02
+    xmax_raw <- suppressWarnings(max(d$proportion, na.rm = TRUE))
+    x_breaks <- three_ticks(xmax_raw)
+    xmax <- max(x_breaks)
 
     # R^2
     r2 <- NA_real_
@@ -147,16 +185,30 @@ make_subtype_plot <- function(st) {
 
     ggplot(d, aes(x = proportion, y = probability, color = cell_type)) +
       geom_point(alpha = 0.75, size = 1.5) +
-      geom_smooth(method = "lm", se = FALSE, color = "black", linetype = "dashed", linewidth = 0.55) +
-      annotate("text", x = Inf, y = Inf, label = r2_label, hjust = 1.08, vjust = 1.15, size = 4.0) +
+      geom_smooth(method = "lm", se = FALSE, color = "black", linetype = "dashed", linewidth = 0.9) +
+      geom_label(
+  inherit.aes = FALSE,
+  x = Inf, y = Inf,
+  label = r2_label,
+  hjust = 1.05, vjust = 1.15,
+  size = 5.0,
+  color = "black",
+  fill = "white",
+  alpha = 0.85,
+  label.size = 0
+) +
       coord_cartesian(xlim = c(0, xmax), ylim = c(0, 1), expand = FALSE) +
-      scale_x_continuous(expand = c(0, 0)) +
+      scale_x_continuous(
+  expand = c(0, 0),
+  breaks = x_breaks,
+  labels = scales::label_number(accuracy = 0.01)
+) +
       scale_color_celltype() +
-      theme_scatter_facets(base_size = 14) +
+      theme_scatter_facets(base_size = 20) +
       labs(title = ct, x = NULL, y = NULL) +
       theme(
         # cell-type label size (make this small!)
-        plot.title = element_text(face = "plain", size = 10, hjust = 0.5)
+        plot.title = element_text(face = "plain", size = 16, hjust = 0.5)
       )
   })
 
@@ -164,7 +216,7 @@ make_subtype_plot <- function(st) {
     plot_annotation(
       title = st,
       theme = theme(
-        plot.title  = element_text(size = 18, face = "plain", hjust = 0.5),
+        plot.title  = element_text(size = 24, face = "plain", hjust = 0.5),
         # padding around the 3x3 block (NOT between small plots)
         plot.margin = margin(10, 10, 10, 10)
       )
@@ -180,9 +232,9 @@ p_all <- patchwork::wrap_plots(
 ) + patchwork::plot_layout(heights = c(1, 1), widths = c(1, 1))
 
 # ---- Save ----
-ggsave(out_pdf,  p_all, width = 14, height = 13, units = "in", useDingbats = FALSE)
-ggsave(out_tiff, p_all, width = 14, height = 13, units = "in", dpi = 600, compression = "lzw")
-ggsave(out_png,  p_all, width = 14, height = 13, units = "in", dpi = 600)
+ggsave(out_pdf,  p_all, width = 16, height = 15, units = "in", useDingbats = FALSE)
+ggsave(out_tiff, p_all, width = 16, height = 15, units = "in", dpi = 600, compression = "lzw")
+ggsave(out_png,  p_all, width = 16, height = 15, units = "in", dpi = 600)
 
 message("✅ Saved PDF  → ", out_pdf)
 message("✅ Saved TIFF → ", out_tiff)

@@ -47,6 +47,8 @@ if (!file.exists(scores_path)) stop("Missing pca_scores file: ", scores_path)
 message("Reading: ", scores_path)
 dt <- fread(scores_path)
 
+base_size = 36
+
 # ----------------------------
 # Required columns
 # ----------------------------
@@ -75,12 +77,17 @@ find_col <- function(nms, pattern) {
   nms[hit[1]]
 }
 
-# Preferred exact names (edit these if yours differ)
+# Preferred exact names
 ct_map_pref <- c(
-  malignant   = "malignant",
-  fibroblast = "fibroblast",
+  tcell      = "t_cell",
+  bcell      = "b_cell",
   monocyte   = "monocyte",
-  tcell      = "t_cell"
+  dendritic  = "dendritic_cell",
+  mast       = "mast_cell",
+  plasma     = "plasma_cell",
+  endothelial= "endothelial",
+  fibroblast = "fibroblast",
+  malignant  = "malignant"
 )
 
 # Resolve actual columns present in dt
@@ -91,13 +98,18 @@ for (nm in names(ct_map)) {
 
   # common alternates
   alt <- switch(
-    nm,
-    malignant   = c("Malignant", "tumor", "tumour", "epithelial", "Epithelial"),
-    fibroblast = c("Fibroblast", "fibro", "CAF", "stroma_fibro"),
-    monocyte   = c("Monocyte", "mono", "macrophage", "Macro", "myeloid"),
-    tcell      = c("Tcell", "T_cell", "T cell", "T.cells", "T", "CD3", "T_CD4", "T_CD8"),
-    character(0)
-  )
+  nm,
+  malignant   = c("Malignant", "tumor", "tumour", "epithelial", "Epithelial"),
+  fibroblast  = c("Fibroblast", "fibro", "CAF", "stroma_fibro"),
+  monocyte    = c("Monocyte", "mono", "macrophage", "Macro", "myeloid"),
+  tcell       = c("Tcell", "T_cell", "T cell", "T.cells", "CD3", "T_CD4", "T_CD8"),
+  bcell       = c("Bcell", "B_cell", "B cell", "B.cells", "CD19", "MS4A1"),
+  dendritic   = c("Dendritic", "DC", "dendritic", "dendritic cell"),
+  mast        = c("Mast", "mast", "TPSB2", "KIT"),
+  plasma      = c("Plasma", "plasma", "Plasmablast", "IGHG", "MZB1", "XBP1"),
+  endothelial = c("Endothelial", "endo", "PECAM1", "VWF"),
+  character(0)
+)
 
   hit <- NA_character_
   for (a in c(pref, alt)) {
@@ -156,7 +168,7 @@ subtype_colors <- c(
 # ----------------------------
 make_resid_scatter <- function(dt, pc_label, ct_label, pc_covars,
                                x_covar = "dataset",
-                               base_size = 20,
+                               base_size = 36,
                                pt_size = 2.2,
                                lm_size = 1.0) {
 
@@ -193,11 +205,28 @@ make_resid_scatter <- function(dt, pc_label, ct_label, pc_covars,
       axis.line = element_blank(),
       legend.position = "none",
       plot.title = element_text(face="plain", hjust = 0.5)
-    ) +
-    labs(
-      x = paste0(ct_label, " (dataset-residualized)"),
-      y = paste0(pc_label, " (residualized on cell-type covariates + dataset)")
-    )
+    ) 
+}
+
+plot_pc_panel <- function(pc, ct_keys, ncol, add_blank = FALSE) {
+  plots <- lapply(ct_keys, function(ck) {
+    ct_col <- ct_map[[ck]]
+    make_resid_scatter(
+      dt = dt,
+      pc_label = pc,
+      ct_label = ct_col,
+      pc_covars = pc_covars
+    ) + ggtitle(pretty_ct(ck))
+  })
+  names(plots) <- ct_keys
+
+  p <- wrap_plots(plots, ncol = ncol)
+
+  if (add_blank) {
+    p <- p + plot_spacer()
+  }
+
+  p
 }
 
 # Pretty labels (optional overrides)
@@ -209,17 +238,29 @@ pc_lab <- c(
 # ----------------------------
 # Build 2x2 panels per PC (slide-friendly)
 # ----------------------------
-# Order you requested:
+# Order:
 ct_order <- c("malignant", "fibroblast", "monocyte", "tcell")
+ct_pc1_remaining5 <- c("bcell","dendritic","mast","plasma","endothelial")
+ct_pc2_all9 <- c(
+  "tcell","bcell","monocyte",
+  "dendritic","mast","plasma",
+  "endothelial","fibroblast","malignant"
+)
 
 # helper to make nicer display labels (without changing column names)
 pretty_ct <- function(key) {
   switch(key,
-         malignant = "Malignant",
-         fibroblast = "Fibroblast",
-         monocyte = "Monocyte",
-         tcell = "T cell",
-         key)
+    tcell       = "T cell",
+    bcell       = "B cell",
+    monocyte    = "Monocyte",
+    dendritic   = "Dendritic cell",
+    mast        = "Mast cell",
+    plasma      = "Plasma cell",
+    endothelial = "Endothelial cell",
+    fibroblast  = "Fibroblast",
+    malignant   = "Malignant cell",
+    key
+  )
 }
 
 plot_one_pc_panel <- function(pc) {
@@ -231,7 +272,7 @@ plot_one_pc_panel <- function(pc) {
       pc_label = pc,
       ct_label = ct_col,
       pc_covars = pc_covars
-    ) + ggtitle(paste0(pc_lab[[pc]], " vs ", pretty_ct(ck)))
+    )
     plots[[ck]] <- p
   }
 
@@ -242,9 +283,9 @@ plot_one_pc_panel <- function(pc) {
   ) +
     geom_point(size = 4) +
     scale_color_manual(values = subtype_colors, drop = FALSE) +
-    theme_void(base_size = 18) +
+    theme_void(base_size = 36) +
     theme(legend.position = "right") +
-    guides(color = guide_legend(title = "Subtype", override.aes = list(size = 4))) +
+    guides(color = guide_legend(title = "Subtype", override.aes = list(size = 8))) +
     labs(color = "Subtype")
 
   # Build 2x2 + legend on right
@@ -252,7 +293,11 @@ plot_one_pc_panel <- function(pc) {
             (plots[[3]] | plots[[4]])
 
   p_out <- p_grid + plot_layout(guides = "collect") &
-    theme(legend.position = "right")
+  theme(
+    legend.position = "none",
+    axis.title.x = element_blank(),
+    axis.title.y = element_blank()
+  )
 
   p_out
 }
@@ -265,28 +310,43 @@ p_pc2 <- plot_one_pc_panel("PC2")
 # ----------------------------
 # One slide per PC
 ggsave(file.path(out_dir, "Fig4E_residualized_PC1_2x2.pdf"),
-       p_pc1, width = 13.5, height = 11.8, useDingbats = FALSE)
+       p_pc1, width = 12.5, height = 11.8, useDingbats = FALSE)
 ggsave(file.path(out_dir, "Fig4E_residualized_PC1_2x2.png"),
-       p_pc1, width = 13.5, height = 11.8, dpi = 450)
+       p_pc1, width = 12.5, height = 11.8, dpi = 450)
 
 ggsave(file.path(out_dir, "Fig4E_residualized_PC2_2x2.pdf"),
-       p_pc2, width = 13.5, height = 11.8, useDingbats = FALSE)
+       p_pc2, width = 12.5, height = 11.8, useDingbats = FALSE)
 ggsave(file.path(out_dir, "Fig4E_residualized_PC2_2x2.png"),
-       p_pc2, width = 13.5, height = 11.8, dpi = 450)
+       p_pc2, width = 12.5, height = 11.8, dpi = 450)
 
-# Also save single panels if you want to rearrange later
-for (pc in c("PC1","PC2")) {
-  for (ck in ct_order) {
-    ct_col <- ct_map[[ck]]
-    p <- make_resid_scatter(dt, pc, ct_col, pc_covars) +
-      ggtitle(paste0(pc_lab[[pc]], " vs ", pretty_ct(ck)))
-    fn <- paste0("Fig4E_resid_", pc, "_vs_", ck)
-    ggsave(file.path(out_dir, paste0(fn, ".pdf")), p,
-           width = 7.2, height = 6.2, useDingbats = FALSE)
-    ggsave(file.path(out_dir, paste0(fn, ".png")), p,
-           width = 7.2, height = 6.2, dpi = 450)
-  }
-}
+ggsave(file.path(out_dir, "Fig4E_residualized_PC1_2x2.tiff"),
+       p_pc1, width = 12.5, height = 11.8, units = "in",
+       dpi = 600, compression = "lzw")
+
+ggsave(file.path(out_dir, "Fig4E_residualized_PC2_2x2.tiff"),
+       p_pc2, width = 12.5, height = 11.8, units = "in",
+       dpi = 600, compression = "lzw")
+
+# PC1: remaining five cell types (layout 3x2 with one blank spacer)
+p_pc1_rem5 <- plot_pc_panel("PC1", ct_pc1_remaining5, ncol = 3, add_blank = TRUE)
+
+# PC2: all nine cell types (3x3 in the requested order)
+p_pc2_3x3 <- plot_pc_panel("PC2", ct_pc2_all9, ncol = 3, add_blank = FALSE)
+
+# Save
+ggsave(file.path(out_dir, "SuppFigS5_residualized_PC1_remaining5_3x2.pdf"),
+       p_pc1_rem5, width = 22.5, height = 13.8, useDingbats = FALSE)
+ggsave(file.path(out_dir, "SuppFigS5_residualized_PC1_remaining5_3x2.png"),
+       p_pc1_rem5, width = 22.5, height = 13.8, dpi = 450)
+ggsave(file.path(out_dir, "SuppFigS5_residualized_PC1_remaining5_3x2.tiff"),
+       p_pc1_rem5, width = 22.5, height = 13.8, units = "in", dpi = 600, compression = "lzw")
+
+ggsave(file.path(out_dir, "SuppFigS6_residualized_PC2_all9_3x3.pdf"),
+       p_pc2_3x3, width = 22.5, height = 19.8, useDingbats = FALSE)
+ggsave(file.path(out_dir, "SuppFigS6_residualized_PC2_all9_3x3.png"),
+       p_pc2_3x3, width = 22.5, height = 19.8, dpi = 450)
+ggsave(file.path(out_dir, "SuppFigS6_residualized_PC2_all9_3x3.tiff"),
+       p_pc2_3x3, width = 22.5, height = 19.8, units = "in", dpi = 600, compression = "lzw")
 
 message("\n✅ Done. Wrote residualized scatter panels to: ", out_dir)
 message(" - Fig4E_residualized_PC1_2x2.{pdf,png}")
