@@ -1,6 +1,6 @@
 #!/usr/bin/env Rscript
 # ============================================================
-# ConsensusOV subtype classifier (simplified, robust version)
+# ConsensusOV subtype classifier
 #
 # Purpose:
 #   Run consensusOV subtyping on a bulk expression matrix and

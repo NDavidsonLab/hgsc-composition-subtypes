@@ -56,6 +56,7 @@ rsconnect/
 # Pipeline data (never commit raw or intermediate data)
 data_local/
 0_data/
+data/
 
 # Snakemake internals
 .snakemake/

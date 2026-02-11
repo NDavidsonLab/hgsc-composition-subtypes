@@ -28,6 +28,11 @@ geo_cache_dir: "/CU/HGSC_subtype_deconvolution/Fig3_Snakemake_TEST/data_local/ge
 # only needed if GEO raw count tables use Ensembl IDs and you want SYMBOLs
 ensembl_to_symbol: true
 
+nonpublic_paths:
+  SCHILDKRAUT_white_rds: "/CU/HGSC_subtype_deconvolution/Schildkraut/rna_seq_salmon_gene_quant_full_annotated.RDS"
+  SCHILDKRAUT_black_rds: "/CU/HGSC_subtype_deconvolution/Schildkraut/rna_seq_full_salmon_gene_quant_full_annotated.RDS"
+
+
 # ------------------------------------------------
 # Dataset registry
 # ------------------------------------------------
@@ -112,3 +117,14 @@ datasets:
     mode: "geo_raw_tar"
     gse_id: "GSE240929"
 
+
+  # ============================================================
+  # SCHILDKRAUT RNA-seq (non-public; two RDS files)
+  # ============================================================
+  SCHILDKRAUT:
+    type: "bulk"
+    mode: "local_rnaseq_summarizedexperiment_multi"
+    assay: "counts"
+    rds_keys: ["SCHILDKRAUT_white_rds", "SCHILDKRAUT_black_rds"]
+    origin_labels: ["White", "Black"]
+    origin_field: "race"

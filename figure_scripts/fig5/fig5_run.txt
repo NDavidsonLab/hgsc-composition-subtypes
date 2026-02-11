@@ -1,0 +1,12 @@
+# How to run 99_run_Fig5_ALL.R
+
+Rscript scripts/fig5/99_run_Fig5_ALL.R \
+  data_local/merged/merged_ALL.csv \
+  data_local/deconvolution_input \
+  results/Fig5_prediction \
+  5000 \
+  10 \
+  "T cell,B cell,monocyte,dendritic cell,mast cell,plasma cell,endothelial cell,fibroblast,malignant"
+
+# 5000 - top MAD genes per dataset
+# 10 - number of PCs to computer

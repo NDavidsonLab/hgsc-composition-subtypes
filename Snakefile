@@ -29,28 +29,66 @@ split_part1 	 = f"{sc_dir}/part_1"
 sc_ref_rds       = f"{out_dir_inputs}/single_cell_GSE180661.rds"
 master_gene_list = f"{local_data_path}/master_gene_list.tsv"
 
-# ------------------------------------------------------------
 # Dataset selectors (centralized)
 # ------------------------------------------------------------
 DATASETS = config.get("datasets", {})
 
-BULKISH = [k for k, v in DATASETS.items() if v.get("type") in ["microarray", "bulk"]]
-MICROARRAY_LOCAL = [k for k, v in DATASETS.items() if v.get("mode") == "curatedOD_microarray_local"]
-RNASEQ = [k for k, v in DATASETS.items() if v.get("mode") == "rna_seq"]
+# Anything that should get: ConsensusOV + InstaPrism + merged_{name}.csv + per-dataset plots
+# Define by MODE (how we ingest it), not by TYPE (which is often inconsistently labeled).
+BULKISH = [
+    k for k, v in DATASETS.items()
+    if v.get("mode") in [
+        "curatedOD_microarray_local",
+        "rna_seq",
+        "geo_raw_tar",
+        "local_rnaseq_summarizedexperiment_multi",
+    ]
+]
 
-# ------------------------------------------------------------
-# Rule preferences
-# ------------------------------------------------------------
-ruleorder: prepare_singlecell > prepare_rnaseq > prepare_curatedOD_microarray
+# Only curatedOvarianData microarrays should go through curatedOD RDS rules
+MICROARRAY_LOCAL = [
+    k for k, v in DATASETS.items()
+    if v.get("mode") == "curatedOD_microarray_local"
+]
+
+# Expression-matrix inputs that should be prepared via prepare_rnaseq
+# (includes GEO-derived processed matrices created by prepare_rnaseq.R)
+RNASEQ = [
+    k for k, v in DATASETS.items()
+    if v.get("mode") in [
+        "rna_seq",
+        "geo_raw_tar",
+        "local_rnaseq_summarizedexperiment_multi",
+    ]
+]
+
 
 # ------------------------------------------------------------
 # Helper functions for bulk inputs
 # ------------------------------------------------------------
 def _bulk_input_for_instaprism(wc):
     mode = DATASETS[wc.name].get("mode")
-    if mode == "rna_seq":
+
+    # RNA-seq-like inputs: prepared by prepare_rnaseq.R -> expression_{name}.tsv
+    if mode in ["rna_seq", "geo_raw_tar", "local_rnaseq_summarizedexperiment_multi"]:
         return f"{out_dir_inputs}/expression_{wc.name}.tsv"
-    return f"{out_dir_inputs}/bulk_data_{wc.name}.tsv"
+
+    # Microarray inputs: prepared by prepare_curatedOD_microarray_local.R -> bulk_data_{name}.tsv
+    elif mode == "curatedOD_microarray_local":
+        return f"{out_dir_inputs}/bulk_data_{wc.name}.tsv"
+
+    else:
+        raise ValueError(
+            f"Unknown/unsupported mode for InstaPrism: {wc.name} mode={mode}. "
+            "Expected 'rna_seq', 'geo_raw_tar', 'local_rnaseq_summarizedexperiment_multi', or "
+            "'curatedOD_microarray_local'."
+        )
+
+# ------------------------------------------------------------
+# Rule preferences
+# ------------------------------------------------------------
+ruleorder: prepare_singlecell > prepare_rnaseq > prepare_curatedOD_microarray
+
 
 # ------------------------------------------------------------
 # Targets
@@ -195,6 +233,8 @@ rule fetch_curatedOD_rds:
         "config.yml"
     output:
         rds=f"{curatedod_rds_dir}/{{name}}.rds"
+    wildcard_constraints:
+        name="|".join(MICROARRAY_LOCAL) if MICROARRAY_LOCAL else "a^"  # match nothing if empty
     params:
         dataset=lambda wc: wc.name
     shell:
@@ -244,19 +284,21 @@ rule prepare_curatedOD_microarray:
 # ------------------------------------------------------------
 def _bulk_input_for_consensusov(wc):
     mode = DATASETS[wc.name].get("mode")
-    if mode == "rna_seq":
+
+    # RNA-seq-like inputs: prepared by prepare_rnaseq.R -> expression_{name}.tsv
+    if mode in ["rna_seq", "geo_raw_tar", "local_rnaseq_summarizedexperiment_multi"]:
         return f"{out_dir_inputs}/expression_{wc.name}.tsv"
+
+    # Microarray inputs: prepared by prepare_curatedOD_microarray_local.R -> bulk_data_{name}.tsv
     elif mode == "curatedOD_microarray_local":
         return f"{out_dir_inputs}/bulk_data_{wc.name}.tsv"
+
     else:
         raise ValueError(
             f"Unknown/unsupported mode for consensusOV: {wc.name} mode={mode}. "
-            "Expected 'rna_seq' or 'curatedOD_microarray_local'."
+            "Expected 'rna_seq', 'geo_raw_tar', 'local_rnaseq_summarizedexperiment_multi', or "
+            "'curatedOD_microarray_local'."
         )
-
-rule consensusov_all:
-    input:
-        expand(f"{consensus_outdir}/subtypes_{{name}}.tsv", name=BULKISH)
 
 # ------------------------------------------------------------
 # STEP 6 – ConsensusOV subtyping
@@ -376,7 +418,7 @@ rule plot_celltype_by_subtype:
         set -euo pipefail
         mkdir -p {params.outdir}
         echo "[Plot box] {wildcards.name}"
-        Rscript scripts/plot_CellType_by_Subtype_Boxplot.R \
+        Rscript scripts/plot_CellType_by_Subtype_Boxplot_inbuilt.R \
           {wildcards.name} \
           {input.merged} \
           {output.pdf} \
@@ -426,3 +468,4 @@ rule plot_boxplot_all:
         mkdir -p {params.outdir}
         Rscript scripts/plot_CellType_by_Subtype_Boxplot_inbuilt.R ALL {input.merged} {output.pdf} {output.tiff} {output.png}
         """
+

@@ -1,0 +1,14 @@
+# How to run 99_run_Fig4_ALL.R
+
+Rscript scripts/fig4/99_run_Fig4_ALL.R \
+  data_local/deconvolution_input \
+  data_local/merged \
+  results/Fig4_PCA_expression \
+  5000 10 10 6 25
+
+# 5000 - top MAD genes per dataset
+# 10 - number of PCs to computer
+# 10 - k for lollipop (top 10 + bottom 10)
+# 6 - top pathways per sign in dotplot
+# 25 - top pathways per sign in exported "TOP25" tables
+
