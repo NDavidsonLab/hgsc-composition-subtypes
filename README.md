@@ -1,87 +1,126 @@
-# HGSC cell-type proportions + ConsensusOV subtyping (Snakemake pipeline)
+# Overview
 
-End-to-end pipeline to (i) download/prepare HGSC bulk expression datasets, (ii) run ConsensusOV subtyping, (iii) run InstaPrism deconvolution (inbuilt ovarian Φ reference), (iv) merge subtype + composition outputs, and (v) generate core QC/summary plots.
+This repository contains a reproducible analysis framework for studying the relationship between tumor cellular composition and transcriptomic subtype structure in high-grade serous carcinoma (HGSC).
 
-## Repository structure
+It includes:
 
-- `Snakefile`  
-  Orchestrates the full workflow (download → prep → subtyping → deconvolution → merge → plots).
+1. A **Snakemake pipeline** for data download, harmonization, subtyping, deconvolution, and merging.
+2. Standalone **figure drivers** that regenerate all manuscript plots for Fig4 and Fig5 from processed outputs.
 
-- `config.yml`  
-  Single source of truth for paths and dataset configuration (which datasets to run, where to store local data, etc.).
+The workflow separates **data generation** from **figure reproduction**.
 
-- `scripts/`  
-  Pipeline scripts called by Snakemake (R + Python). This folder (plus `Snakefile` + `config.yml`) is sufficient to run the workflow end-to-end.
+---
 
-- `figure_scripts/`  
-  Standalone R scripts for generating manuscript main-text and supplementary figures. These typically consume merged outputs produced by the pipeline (e.g., `merged_ALL.csv` and per-dataset `merged_{name}.csv`).
+# Repository Structure
 
-- Data directories (ignored by git)
-  - `0_data/`: raw/reference inputs (e.g., curatedOvarianData exports, downloaded GEO files, etc.)
-  - `data_local/`: intermediate and derived data products (deconvolution inputs/outputs, merged tables, ConsensusOV results, etc.)
+## Core Workflow
 
-> **Note:** `0_data/` and `data_local/` are intentionally excluded from version control because they may contain large datasets and/or data with restricted redistribution.
+- `Snakefile` — Orchestrates the full workflow
+- `config.yml` — Dataset and path configuration
+- `scripts/` — R and Python scripts used by Snakemake
 
-## What the pipeline does
+This layer performs:
 
-### Inputs prepared
+- Bulk dataset preparation (RNA-seq and microarray)
+- ConsensusOV subtype assignment
+- InstaPrism deconvolution (ovarian Φ reference)
+- Gene harmonization
+- Merging subtype + cell-type proportions
+- Generation of pooled dataset (`merged_ALL.csv`)
+- Core QC and summary plots
 
-- **Single-cell reference (GSE180661; HGSC scRNA-seq)**
-  - Splits large HDF5 to MatrixMarket chunks
-  - Downloads GEO cell metadata (if missing)
-  - Builds a processed single-cell reference `.rds`
+---
 
-- **Bulk expression datasets**
-  - **RNA-seq** datasets: prepared into `expression_{name}.tsv` and `expression_meta_{name}.tsv`
-  - **Microarray** datasets (curatedOvarianData): exported to `{name}.rds`, then converted into `bulk_data_{name}.tsv`
+## Manuscript Figures
 
-- **Master gene list**
-  - Harmonized across reference + bulk datasets, saved as `master_gene_list.tsv`
+- `figure_scripts/fig4/`
+- `figure_scripts/fig5/`
 
-### Analyses
+Each folder contains modular scripts plus a single driver:
 
-- **ConsensusOV subtyping**  
-  Produces `subtypes_{name}.tsv` per dataset.
+- `99_run_Fig4_ALL.R`
+- `99_run_Fig5_ALL.R`
 
-- **InstaPrism (inbuilt ovarian Φ)**  
-  Produces per dataset:
-  - `prop_df_{name}.csv` (cell-type proportions)
-  - `counts_insta_{name}.csv`
-  - `meta_insta_{name}.csv`
-  - `instaprism_{name}.h5ad`
+These drivers consume pipeline outputs and regenerate:
 
-### Merge + plots
+- Main manuscript figures
+- Supplementary figures
+- Export tables
 
-- Merge `prop_df_{name}.csv` with `subtypes_{name}.tsv` → `merged_{name}.csv`
-- Generate per-dataset plots:
-  - `Fig3_InstaPrism_vs_ConsensusOV_Scatter_{name}.pdf/.tiff/.png`
-  - `Fig3_CellType_by_Subtype_Boxplot_{name}.pdf/.tiff/.png`
-- Generate pooled outputs:
-  - `merged_ALL.csv`
-  - `Fig3_*_ALL.pdf/.tiff/.png`
+---
 
-## Requirements
+# Data Flow
 
-- Snakemake (recommended: run in a dedicated conda environment)
-- R with required packages (installed via your Docker image or local R)
-- Python 3 (for the HDF5 split script)
-- `wget` (for downloading GEO metadata)
+Run Snakemake first. Key outputs are written to:
+- `data_local/`
+- `deconvolution_input/`
+- `deconvolution_output/`
+- `merged/`
 
-If you are using Docker for R dependencies, make sure your environment matches how `Rscript` is executed on your system (e.g., `Rscript` available inside the container or on the host).
-
-## Quick start
-
-### 1) Configure paths + datasets
-
-Edit `config.yml`:
-
-- `data_path`: repo root (or where results should be written)
-- `local_data_path`: where intermediate outputs should go (typically `data_local/`)
-- `datasets`: list of dataset names with `type` and `mode`
-
-### 2) Dry run
-
-From the repo root:
+## Execute
 
 ```bash
-snakemake -n
+snakemake --cores 8
+```
+
+Adjust `--cores` as appropriate.
+
+---
+
+## Figure 4 — PCA and Expression Structure
+
+### Driver
+
+```bash
+Rscript scripts/fig4/99_run_Fig4_ALL.R \
+  data_local/deconvolution_input \
+  data_local/merged \
+  results/Fig4_PCA_expression \
+  5000 10 10 6 25
+```
+
+### Arguments
+
+- `5000` — Top MAD genes per dataset  
+- `10` — Number of PCs  
+- `10` — Lollipop `k` (top 10 + bottom 10 genes per PC)  
+- `6` — Top pathways per sign in dotplots  
+- `25` — Top pathways per sign in exported enrichment tables  
+
+Generates PCA loadings, variance tables, lollipop plots, enrichment plots, and supplementary outputs.
+
+---
+
+## Figure 5 — Predictive Modeling and Residualization
+
+### Driver
+
+```bash
+Rscript scripts/fig5/99_run_Fig5_ALL.R \
+  data_local/merged/merged_ALL.csv \
+  data_local/deconvolution_input \
+  results/Fig5_prediction \
+  5000 \
+  10 \
+  "T cell,B cell,monocyte,dendritic cell,mast cell,plasma cell,endothelial cell,fibroblast,malignant"
+```
+
+### Arguments
+
+- `5000` — Top MAD genes  
+- `10` — Number of PCs  
+- Comma-separated cell-type list (must match column names in `merged_ALL.csv`)  
+
+Generates composition-only models, PC-based models, leave-one-dataset-out (LODO) performance tables, AUC summaries, density plots, residualized PCA scatterplots, and supplementary tables.
+
+---
+
+## Design
+
+| Layer | Purpose |
+|-------|---------|
+| Snakemake | Deterministic data preparation / Fig3 |
+| Fig4 / Fig5 drivers | Manuscript figure reproduction |
+
+All manuscript figures can be regenerated by running Snakemake followed by the two figure driver scripts.
+
