@@ -1,4 +1,4 @@
-# scripts/fig5/06_fig5C_5D_density_PCresid.R
+# Generates subtype-stratified density plots of residualized PC1 and PC2 scores to assess subtype separation after adjustment.
 source("scripts/fig5/00_helpers.R")
 
 args <- commandArgs(trailingOnly = TRUE)
