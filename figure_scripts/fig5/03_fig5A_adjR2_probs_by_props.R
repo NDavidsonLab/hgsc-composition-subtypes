@@ -1,4 +1,4 @@
-# scripts/fig5/03_fig5A_adjR2_probs_by_props.R
+# Fits linear models of subtype probabilities on cell type composition (with dataset covariate) to quantify variance explained (adjusted R²).
 source("scripts/fig5/00_helpers.R")
 
 args <- commandArgs(trailingOnly = TRUE)
