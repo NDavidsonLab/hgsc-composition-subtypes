@@ -1,4 +1,4 @@
-# scripts/fig5/02_pooled_pca_and_residualize.R
+# Runs pooled PCA, residualizes PC1/PC2 against composition and dataset, and computes subtype-associated variance (partial eta^2) for adjusted and unadjusted PCs.
 source("scripts/fig5/00_helpers.R")
 
 args <- commandArgs(trailingOnly = TRUE)
