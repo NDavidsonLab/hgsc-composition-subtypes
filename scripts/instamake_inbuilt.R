@@ -36,7 +36,7 @@ suppressPackageStartupMessages({
   library(SingleCellExperiment)
   library(dplyr)
   library(purrr)
-  library(tidyr)
+  library(tidyr)  
   library(tibble)
 })
 

@@ -291,10 +291,10 @@ BASE_PB <- 24 + BUMP   # arrows PCA
 BASE_PA <- 18 + BUMP   # faceted gradient PCA
 
 subtype_colors <- c(
-  IMR = "#6A3D9A",
-  DIF = "#4D4D4D",
-  PRO = "#1F4E79",
-  MES = "#8C2D23"
+  IMR = "#000000",  # black
+  DIF = "#CC2C7A",   # magenta
+  PRO = "#00A9A5",  # turquoise
+  MES = "#6E6E6E"  # medium gray
 )
 
 theme_scatter_facets <- function(base_size = BASE_PA) {
@@ -325,21 +325,44 @@ dfA$subtype_simple <- factor(dfA$subtype_simple, levels = c("IMR","DIF","PRO","M
 if (nrow(dfA) == 0) stop("No rows with subtype_simple to plot Fig4A.")
 
 p4A <- ggplot(dfA, aes(PC1, PC2)) +
-  geom_point(aes(color = subtype_simple), alpha = 0.9, size = 2.6) +
-  scale_color_manual(values = subtype_colors, drop = FALSE) +
-  theme_classic(base_size = BASE_P0) +
+  geom_point(
+    aes(fill = subtype_simple),
+    shape = 21,
+    color = "black",
+    stroke = 0.35,
+    alpha = 0.9,
+    size = 4.2
+  ) +
+  scale_fill_manual(values = subtype_colors, drop = FALSE) +
+  theme_classic(base_size = BASE_PB) +
   theme(
     panel.border = element_rect(color = "grey30", fill = NA, linewidth = 0.8),
     axis.line = element_line(linewidth = 0.6, colour = "grey10"),
     axis.ticks = element_line(linewidth = 0.6, colour = "grey10"),
     axis.text  = element_text(size = 18 + BUMP, colour = "grey10"),
     axis.title = element_text(size = 18 + BUMP, colour = "grey10"),
+
     legend.position = "right",
-    legend.title = element_text(size = 18 + BUMP),
-    legend.text  = element_text(size = 18 + BUMP),
+    legend.title = element_text(size = 18 + BUMP, colour = "grey10"),
+    legend.text  = element_text(size = 18 + BUMP, colour = "grey10"),
+    legend.margin = margin(l = 8),
+    legend.key.width  = unit(0.9, "lines"),
+    legend.key.height = unit(0.9, "lines"),
+
     plot.margin = margin(10, 10, 10, 10)
   ) +
-  labs(x = xlab_pc1, y = ylab_pc2, color = "Subtype")
+  guides(
+    fill = guide_legend(
+      override.aes = list(
+        shape = 21,
+        color = "black",
+        stroke = 0.35,
+        size = 5,
+        alpha = 1
+      )
+    )
+  ) +
+  labs(x = xlab_pc1, y = ylab_pc2, fill = "Subtype")
 
 save_plot_3fmt(p4A, out_dir, "Fig4A_PCA_PC1_PC2_subtype", width = 7.5, height = 6.5)
 
@@ -434,10 +457,17 @@ longB$cell_type <- factor(longB$cell_type, levels = facet_levels)
 longB$proportion <- pmax(longB$proportion, 0)
 longB$proportion <- pmin(longB$proportion, 1)
 
-p4B <- ggplot(longB, aes(PC1, PC2, color = proportion)) +
-  geom_point(alpha = 0.85, size = 1.6) +
+p4B <- ggplot(longB, aes(PC1, PC2)) +
+  geom_point(
+    aes(fill = proportion),
+    shape = 21,
+    color = "grey70",
+    stroke = 0.25,
+    alpha = 0.95,
+    size = 3.0
+  ) +
   facet_wrap(~ cell_type, ncol = 3) +
-  scale_color_gradientn(
+  scale_fill_gradientn(
     colours = c("#F7FBFF", "#6BAED6", "#08306B"),
     limits = c(0, 1),
     oob = squish
@@ -450,7 +480,7 @@ p4B <- ggplot(longB, aes(PC1, PC2, color = proportion)) +
     strip.text   = element_text(size = 11 + BUMP),
     panel.spacing.x = unit(0.8, "lines")
   ) +
-  labs(x = xlab_pc1, y = ylab_pc2, color = "Proportion")
+  labs(x = xlab_pc1, y = ylab_pc2, fill = "Proportion")
 
 save_plot_3fmt(p4B, out_dir, "Fig4B_PCA_PC1_PC2_byCellTypeProportion_3x3",
                width = 12.5, height = 12.0, dpi_png = 350, dpi_tiff = 350)
@@ -580,7 +610,7 @@ arrow_dt[, legend_lab := paste0(
 arrow_dt$label <- factor(arrow_dt$label, levels = c("fibroblast","monocyte","malignant"))
 arrow_dt <- arrow_dt[order(arrow_dt$label)]
 
-arrow_cols <- c(fibroblast = "#2E7D32", monocyte = "#EF6C00", malignant = "#1565C0")
+arrow_cols <- c(fibroblast = "#C7A02D", monocyte = "#0073B2", malignant = "#CC79A7")
 legend_map <- setNames(arrow_dt$legend_lab, as.character(arrow_dt$label))
 
 p4C <- ggplot(dfA, aes(PC1, PC2)) +
@@ -610,7 +640,7 @@ p4C <- ggplot(dfA, aes(PC1, PC2)) +
   guides(color = guide_legend(override.aes = list(linewidth = 3.0))) +
   labs(x = xlab_pc1, y = ylab_pc2, color = NULL)
 
-save_plot_3fmt(p4C, out_dir, "Fig4C_PCA_PC1_PC2_arrows_selectedCellTypes", width = 8.0, height = 6.5)
+save_plot_3fmt(p4C, out_dir, "Fig4C_PCA_PC1_PC2_arrows_selectedCellTypes", width = 5.5, height = 6.5)
 
 message("[INFO] Arrow columns used: fibroblast=", sel_cols[["fibroblast"]],
         " ; monocyte=", sel_cols[["monocyte"]],
@@ -724,25 +754,53 @@ message("[SAVE] Supp PC~celltype correlation tables written.")
 # Fig S4A/B — PCA by Cohort + Platform
 # ============================================================
 microarray_sets <- c("GSE26712", "GSE32062", "GSE49997", "TCGA_microarray")
-rnaseq_sets     <- c("GSE240929", "SCHILDKRAUT", "TCGA_RNASeqV2")
+rnaseq_sets     <- c("GSE240929", "SCHILDKRAUT", "TCGA.RNASeqV2_eset")
 
 dfS <- dfA
-dfS$platform_simple <- ifelse(dfS$dataset %in% microarray_sets, "Microarray",
-                       ifelse(dfS$dataset %in% rnaseq_sets, "RNA-seq", "Other/Unknown"))
-dfS$platform_simple <- factor(dfS$platform_simple, levels = c("Microarray","RNA-seq","Other/Unknown"))
+dfS$platform_simple <- ifelse(dfS$dataset %in% microarray_sets, "Microarray", "RNA-seq")
+dfS$platform_simple <- factor(dfS$platform_simple, levels = c("Microarray", "RNA-seq"))
+
+message("[DEBUG] unique dfS$dataset:")
+print(sort(unique(as.character(dfS$dataset))))
+
+message("[DEBUG] table(dfS$dataset):")
+print(table(dfS$dataset, useNA = "ifany"))
+
+message("[DEBUG] TCGA rows in dfS:")
+print(table(grepl("TCGA", as.character(dfS$dataset)), useNA = "ifany"))
+print(unique(as.character(dfS$dataset)[grepl("TCGA", as.character(dfS$dataset))]))
 
 cohorts <- sort(unique(dfS$dataset))
 if (length(cohorts) <= 1) stop("Need >=2 cohorts to plot S4A.")
-cohort_pal <- setNames(hue_pal()(length(cohorts)), cohorts)
 
-platform_cols <- c("Microarray"="#6A3D9A", "RNA-seq"="#1F4E79", "Other/Unknown"="#4D4D4D")
+cohort_pal <- c(
+  "GSE26712"        = "#08306B",  # navy blue
+  "GSE32062"        = "#006D2C",  # dark green
+  "GSE49997"        = "#D55E00",  # orange
+  "TCGA_microarray" = "#C9A000",  # mustard yellow
+  "GSE240929"       = "#CC79A7",  # magenta
+  "SCHILDKRAUT"     = "#BDBDBD",  # gray
+  "TCGA.RNASeqV2_eset"   = "#000000"   # black
+)
+
+platform_cols <- c(
+  "Microarray" = "#CC2C7A",
+  "RNA-seq"    = "#00A9A5"
+)
 
 set.seed(1)
 dfS_plot <- dfS[sample(nrow(dfS)), ]
 
 pS4A <- ggplot(dfS_plot, aes(PC1, PC2)) +
-  geom_point(aes(color = dataset), alpha = 0.75, size = 2.2) +
-  scale_color_manual(values = cohort_pal, drop = FALSE) +
+  geom_point(
+  aes(fill = dataset),
+  shape = 21,
+  color = "black",
+  stroke = 0.35,
+  alpha = 0.9,
+  size = 4.0
+) +
+  scale_fill_manual(values = cohort_pal, drop = FALSE) +
   theme_classic(base_size = BASE_P0) +
   theme(
     panel.border = element_rect(color = "grey30", fill = NA, linewidth = 0.8),
@@ -755,13 +813,20 @@ pS4A <- ggplot(dfS_plot, aes(PC1, PC2)) +
     legend.text  = element_text(size = 16 + BUMP),
     plot.margin = margin(6, 6, 6, 6)
   ) +
-  labs(x = xlab_pc1, y = ylab_pc2, color = "Cohort")
+  labs(x = xlab_pc1, y = ylab_pc2, fill = "Cohort")
 
 save_plot_3fmt(pS4A, out_dir, "FigS4A_PCA_PC1_PC2_byCohort", width = 10.0, height = 6.5)
 
 pS4B <- ggplot(dfS_plot, aes(PC1, PC2)) +
-  geom_point(aes(color = platform_simple), alpha = 0.75, size = 2.2) +
-  scale_color_manual(values = platform_cols, drop = FALSE) +
+  geom_point(
+  aes(fill = platform_simple),
+  shape = 21,
+  color = "black",
+  stroke = 0.35,
+  alpha = 0.9,
+  size = 4.0
+) +
+  scale_fill_manual(values = platform_cols, drop = FALSE) +
   theme_classic(base_size = BASE_P0) +
   theme(
     panel.border = element_rect(color = "grey30", fill = NA, linewidth = 0.8),
@@ -774,7 +839,7 @@ pS4B <- ggplot(dfS_plot, aes(PC1, PC2)) +
     legend.text  = element_text(size = 16 + BUMP),
     plot.margin = margin(6, 6, 6, 6)
   ) +
-  labs(x = xlab_pc1, y = ylab_pc2, color = "Platform")
+  labs(x = xlab_pc1, y = ylab_pc2, fill = "Platform")
 
 save_plot_3fmt(pS4B, out_dir, "FigS4B_PCA_PC1_PC2_byPlatform", width = 10.0, height = 6.5)
 
@@ -791,8 +856,8 @@ legB <- cowplot::get_legend(pS4B_leg)
 pA_noleg <- pS4A + theme(legend.position="none")
 pB_noleg <- pS4B + theme(legend.position="none")
 
-LEG_W <- 0.55
-GAP_W <- 0.05
+LEG_W <- 0.6
+GAP_W <- 0.1
 
 blockA <- cowplot::plot_grid(pA_noleg, legA, ncol=2, rel_widths=c(1, LEG_W), align="h")
 blockB <- cowplot::plot_grid(pB_noleg, legB, ncol=2, rel_widths=c(1, LEG_W), align="h")

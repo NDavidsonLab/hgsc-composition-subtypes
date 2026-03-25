@@ -112,7 +112,7 @@ roc_sum_dt[, `:=`(
 
 fwrite(roc_sum_dt, file.path(out_dir, "Fig5B_ROC_mean_plusminusSD.tsv"), sep = "\t")
 
-# Plot (kept your palette)
+# Colors
 model_colors <- c(
   "Composition" = "#0072B2",
   "Expression PCs" = "#009E73",

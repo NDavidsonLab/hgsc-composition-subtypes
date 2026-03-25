@@ -86,17 +86,22 @@ macro_f1 <- function(y_true, y_pred, classes) {
 # ----------------------------
 # Residualization + partial eta^2
 # ----------------------------
-residualize <- function(df, y_col, x_cols, add_dataset = TRUE) {
+residualize <- function(df, y_col, x_cols, add_dataset = TRUE, drop_last = TRUE) {
   d <- df[, c("dataset", y_col, x_cols), with = FALSE]
   keep <- is.finite(d[[y_col]])
   for (cc in x_cols) keep <- keep & is.finite(d[[cc]])
   d <- d[keep]
   if (nrow(d) < 30) return(rep(NA_real_, nrow(df)))
 
+  x_use <- x_cols
+  if (drop_last && length(x_use) > 1) {
+    x_use <- x_use[-length(x_use)]
+  }
+
   fml <- if (add_dataset) {
-    as.formula(paste0(bt(y_col), " ~ ", paste(c(bt(x_cols), "dataset"), collapse = " + ")))
+    as.formula(paste0(bt(y_col), " ~ ", paste(c(bt(x_use), "dataset"), collapse = " + ")))
   } else {
-    as.formula(paste0(bt(y_col), " ~ ", paste(bt(x_cols), collapse = " + ")))
+    as.formula(paste0(bt(y_col), " ~ ", paste(bt(x_use), collapse = " + ")))
   }
 
   fit <- lm(fml, data = d)
@@ -175,6 +180,138 @@ get_dataset_id_raw <- function(path) {
   x <- sub("^(bulk_data|expression)_", "", bn)
   x <- sub("\\.(tsv|csv|txt)(\\.(gz|bgz))?$", "", x)
   x
+}
+
+# ------------------------------------------------------------
+# TCGA patient-overlap helpers
+# ------------------------------------------------------------
+
+extract_tcga_patient_id <- function(x) {
+  x <- as.character(x)
+  x <- trimws(x)
+  x[x == ""] <- NA_character_
+
+  out <- rep(NA_character_, length(x))
+
+  # match TCGA.xx.xxxx or TCGA-xx-xxxx anywhere in the string
+  m <- regexpr("TCGA[.-][A-Za-z0-9]{2}[.-][A-Za-z0-9]{4}", x,
+               ignore.case = TRUE, perl = TRUE)
+
+  hit <- m > 0
+  if (any(hit)) {
+    out[hit] <- regmatches(x, m)
+    out[hit] <- gsub("\\.", "-", out[hit])
+    out[hit] <- toupper(out[hit])
+  }
+
+  out
+}
+
+build_tcga_patient_map_from_file <- function(infile) {
+  if (!file.exists(infile)) {
+    stop("TCGA mapping file does not exist: ", infile)
+  }
+
+  message("[INFO] Reading TCGA mapping file: ", infile)
+  x <- data.table::fread(infile)
+
+  if (nrow(x) == 0) {
+    stop("TCGA mapping file has 0 rows: ", infile)
+  }
+
+  nms <- names(x)
+  nms_low <- tolower(nms)
+
+  # Try to find a column already containing the sample key
+  sample_candidates <- c(
+    "sample_key", "sample", "sample_id", "id", "aliquot_barcode",
+    "submitter_id", "barcode", "hybridization ref", "hybridization_ref",
+    "x", "...1"
+  )
+
+  sample_col <- nms[match(sample_candidates, nms_low, nomatch = 0)]
+  sample_col <- sample_col[sample_col != ""][1]
+
+  # If no obvious sample column, use first column if it looks barcode-like
+  if (is.na(sample_col) || length(sample_col) == 0) {
+    first_col <- nms[1]
+    first_vals <- as.character(x[[first_col]])
+    frac_tcga <- mean(grepl("^TCGA[-.]", first_vals, ignore.case = TRUE), na.rm = TRUE)
+
+    if (is.finite(frac_tcga) && frac_tcga > 0.2) {
+      sample_col <- first_col
+      message("[INFO] Using first column as sample identifier: ", sample_col)
+    } else {
+      stop(
+        "Could not identify a sample identifier column in: ", infile,
+        "\nColumns were: ", paste(nms, collapse = ", ")
+      )
+    }
+  }
+
+  dt <- data.table::data.table(sample_key = as.character(x[[sample_col]]))
+  dt[, sample_key := trimws(sample_key)]
+  dt[sample_key == "", sample_key := NA_character_]
+
+  # If a patient column already exists, prefer it
+  patient_candidates <- c(
+    "patient_id", "patient", "case_id", "case", "submitter_patient_id"
+  )
+  patient_col <- nms[match(patient_candidates, nms_low, nomatch = 0)]
+  patient_col <- patient_col[patient_col != ""][1]
+
+  if (!is.na(patient_col) && length(patient_col) > 0) {
+    dt[, patient_id := as.character(x[[patient_col]])]
+    dt[, patient_id := trimws(patient_id)]
+    dt[patient_id == "", patient_id := NA_character_]
+    dt[, patient_id := toupper(gsub("\\.", "-", patient_id))]
+  } else {
+    dt[, patient_id := extract_tcga_patient_id(sample_key)]
+  }
+
+  dt <- unique(dt[!is.na(sample_key) & !is.na(patient_id), .(sample_key, patient_id)])
+
+  message(
+    "[INFO] Built TCGA map from ", basename(infile),
+    ": ", nrow(dt), " sample rows, ",
+    data.table::uniqueN(dt$patient_id), " unique patients"
+  )
+
+  dt
+}
+
+drop_overlap_patients_from_training <- function(train_df, test_df, patient_map_dt = NULL) {
+  train_df <- data.table::as.data.table(data.table::copy(train_df))
+  test_df  <- data.table::as.data.table(data.table::copy(test_df))
+
+  if (!("sample_key" %in% names(train_df))) stop("train_df must contain sample_key")
+  if (!("sample_key" %in% names(test_df)))  stop("test_df must contain sample_key")
+
+  train_df[, patient_id := extract_tcga_patient_id(sample_key)]
+  test_df[,  patient_id := extract_tcga_patient_id(sample_key)]
+
+  holdout_patients <- unique(test_df$patient_id)
+  holdout_patients <- holdout_patients[!is.na(holdout_patients)]
+
+  if (length(holdout_patients) == 0) {
+    return(list(
+      train_df = train_df[, !"patient_id"],
+      test_df = test_df[, !"patient_id"],
+      n_holdout_patients = 0L,
+      n_train_removed = 0L
+    ))
+  }
+
+  n_before <- nrow(train_df)
+  train_df_filt <- train_df[is.na(patient_id) | !(patient_id %in% holdout_patients)]
+  n_removed <- n_before - nrow(train_df_filt)
+
+  list(
+    train_df = train_df_filt[, !"patient_id"],
+    test_df = test_df[, !"patient_id"],
+    n_holdout_patients = length(holdout_patients),
+    n_train_removed = n_removed
+  )
 }
 
 # ----------------------------

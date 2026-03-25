@@ -234,7 +234,7 @@ common_genes <- Reduce(intersect, lapply(expr_list_raw, rownames))
 message("\n[INFO] Common genes across datasets (after MAD filter): ", length(common_genes))
 if (length(common_genes) < 500) stop("Too few common genes. Increase top_mad_genes or set top_mad_genes=0.")
 
-# ---- NEW: Export the PCA feature gene set ----
+# ---- Export the PCA feature gene set ----
 feature_out <- file.path(out_dir, "pca_feature_genes_common.tsv")
 fwrite(data.table(gene = sort(common_genes)), feature_out, sep = "\t")
 message("[SAVE] ", feature_out, " (n=", length(common_genes), ")")
@@ -269,7 +269,7 @@ set.seed(1)
 pca <- prcomp_irlba(X, n = n_pcs, center = FALSE, scale. = FALSE)
 ve <- (pca$sdev^2) / sum(pca$sdev^2)
 
-# ---- NEW: Export PCA scores (PC coords per sample) ----
+# ---- Export PCA scores (PC coords per sample) ----
 scores <- as.data.frame(pca$x)
 scores$sample_key <- rownames(scores)
 # attach minimal identifiers (handy for plotting / debugging)
@@ -298,7 +298,6 @@ if (!is.null(rownames(X)) && length(rownames(X)) == nrow(scores)) {
   }
 }
 
-# Optional: also split dataset/sample (convenient for debugging)
 tmp <- tstrsplit(scores$sample_key, "::", fixed = TRUE)
 scores$dataset <- tmp[[1]]
 scores$sample  <- tmp[[2]]

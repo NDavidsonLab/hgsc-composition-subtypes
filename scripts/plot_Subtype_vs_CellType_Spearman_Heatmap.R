@@ -70,7 +70,7 @@ subtype_colors <- c(
 # Cell type order + grouping with "spaces" between groups achieved via faceting
 immune_ct <- c("T cell", "B cell", "Monocyte", "Dendritic cell", "Mast cell", "Plasma cell")
 stromal_ct <- c("Endothelial cell", "Fibroblast")
-eoc_ct <- c("Malignant")
+eoc_ct <- c("Malignant cell")
 
 celltype_levels <- c(immune_ct, stromal_ct, eoc_ct)
 
@@ -81,6 +81,40 @@ celltype_group <- c(
 )
 
 group_levels <- c("Immune", "Stromal", "EOC")
+
+# -------------------------
+# Helper function to standardize names
+# -------------------------
+normalize_celltype <- function(x) {
+  x <- as.character(x)
+  x <- gsub("_", " ", x)
+  x <- gsub("\\.", " ", x)
+  x <- trimws(x)
+
+  dplyr::case_when(
+    grepl("^t\\s*cells?$", x, ignore.case = TRUE) ~ "T cell",
+    grepl("^b\\s*cells?$", x, ignore.case = TRUE) ~ "B cell",
+    grepl("^mono(cyte|cytes)?$", x, ignore.case = TRUE) ~ "Monocyte",
+    grepl("^dend(ritic)?\\s*cells?$|^dc$", x, ignore.case = TRUE) ~ "Dendritic cell",
+    grepl("^mast\\s*cells?$", x, ignore.case = TRUE) ~ "Mast cell",
+    grepl("^plasma\\s*cells?$", x, ignore.case = TRUE) ~ "Plasma cell",
+    grepl("^endo(thelial)?(\\s*cells?)?$", x, ignore.case = TRUE) ~ "Endothelial cell",
+    grepl("^fibro(blast)?s?$", x, ignore.case = TRUE) ~ "Fibroblast",
+    grepl("^malig(nant)?(\\s*cells?)?$|^tumou?r\\s*cells?$|^cancer\\s*cells?$", x, ignore.case = TRUE) ~ "Malignant cell",
+    TRUE ~ x
+  )
+}
+
+normalize_subtype <- function(x) {
+  x <- as.character(x)
+  dplyr::case_when(
+    grepl("^imr$|^immuno", x, ignore.case = TRUE) ~ "IMR",
+    grepl("^dif$|^diff",   x, ignore.case = TRUE) ~ "DIF",
+    grepl("^pro$|^prolif", x, ignore.case = TRUE) ~ "PRO",
+    grepl("^mes$",         x, ignore.case = TRUE) ~ "MES",
+    TRUE ~ x
+  )
+}
 
 # --------------------------
 # Read + validate
@@ -93,15 +127,32 @@ if (length(miss) > 0) stop("Missing required columns: ", paste(miss, collapse = 
 
 df <- dt |>
   mutate(
-    subtype   = as.character(subtype),
-    cell_type = as.character(cell_type),
+    subtype   = normalize_subtype(as.character(subtype)),
+    cell_type = normalize_celltype(as.character(cell_type)),
     rho       = as.numeric(rho)
   ) |>
   filter(!is.na(subtype), !is.na(cell_type)) |>
   mutate(
     subtype = factor(subtype, levels = subtype_levels),
-    cell_type = factor(cell_type, levels = celltype_levels),
-    group = factor(unname(celltype_group[cell_type]), levels = group_levels)
+    cell_type = factor(cell_type, levels = celltype_levels)
+  )
+
+# optional but highly recommended in pipeline scripts
+bad_ct <- setdiff(unique(as.character(df$cell_type)), celltype_levels)
+bad_ct <- bad_ct[!is.na(bad_ct)]
+if (length(bad_ct) > 0) {
+  warning("Unmapped cell_type values (will be dropped): ", paste(bad_ct, collapse = ", "))
+}
+
+bad_st <- setdiff(unique(as.character(df$subtype)), subtype_levels)
+bad_st <- bad_st[!is.na(bad_st)]
+if (length(bad_st) > 0) {
+  warning("Unmapped subtype values (will be dropped): ", paste(bad_st, collapse = ", "))
+}
+
+df <- df |>
+  mutate(
+    group = factor(unname(celltype_group[as.character(cell_type)]), levels = group_levels)
   ) |>
   filter(!is.na(subtype), !is.na(cell_type), !is.na(group))
 
@@ -119,12 +170,12 @@ if (!is.finite(rho_lim)) rho_lim <- 1
 rho_lim <- max(rho_lim, 0.2)  # keep reasonable minimum
 
 p_heat <- ggplot(df, aes(x = cell_type, y = subtype, fill = rho)) +
-  geom_tile(color = "white", linewidth = 0.8, na.rm = FALSE) +
+  geom_tile(color = "grey30", linewidth = 0.75, na.rm = FALSE) +
   facet_grid(. ~ group, scales = "free_x", space = "free_x", switch = "x") +
   scale_fill_gradient2(
-    low = "#3B4CC0",
+    low = "#08306B",
     mid = "white",
-    high = "#B40426",
+    high = "#7F1D1D",
     midpoint = 0,
     limits = c(-rho_lim, rho_lim),
     oob = scales::squish,
@@ -133,50 +184,33 @@ p_heat <- ggplot(df, aes(x = cell_type, y = subtype, fill = rho)) +
   scale_y_discrete(limits = rev(subtype_levels)) +
   theme_classic(base_size = 22) +
   theme(
-    axis.title = element_blank(),
-    axis.line = element_blank(),
-    axis.ticks = element_blank(),
+  axis.title = element_blank(),
+  axis.line = element_blank(),
+  axis.ticks = element_blank(),
 
-    axis.text.x = element_text(angle = 90, vjust = 0.5, hjust = 1, color = "grey10", size = 16),
-    axis.text.y = element_text(color = "grey10", size = 18),
+  axis.text.x = element_text(
+    angle = 90, vjust = 0.5, hjust = 1,
+    color = "grey10", size = 16
+  ),
+  axis.text.y = element_text(
+    color = "grey10", size = 18
+  ),
 
-    strip.background = element_blank(),
-    strip.placement = "outside",
-    strip.text.x = element_text(face = "plain", size = 18, color = "grey10"),
+  strip.background = element_blank(),
+  strip.placement = "outside",
+  strip.text.x = element_blank(),
 
-    panel.spacing.x = unit(0.9, "lines"),     # <- creates the "space" between Immune/Stromal/EOC
-    panel.border = element_rect(fill = NA, colour = "grey30", linewidth = 0.8),
+  panel.spacing.x = unit(0.6, "lines"),
+  panel.border = element_blank(),
 
-    legend.position = "left",
-    legend.title = element_text(size = 16, face = "plain"),
-    legend.text  = element_text(size = 14),
+  legend.position = "left",
+  legend.title = element_text(size = 16, face = "plain", color = "grey10"),
+  legend.text  = element_text(size = 14, color = "grey10"),
 
-    plot.margin = margin(6, 6, 6, 6)
-  )
-
-# --------------------------
-# Left subtype color bar (annotation)
-# --------------------------
-ann <- tibble::tibble(
-  subtype = factor(subtype_levels, levels = subtype_levels),
-  x = 1
+  plot.margin = margin(8, 8, 8, 8)
 )
 
-p_ann <- ggplot(ann, aes(x = x, y = subtype, fill = subtype)) +
-  geom_tile(color = "grey30", linewidth = 0.8) +
-  scale_fill_manual(values = subtype_colors, drop = FALSE) +
-  scale_y_discrete(limits = rev(subtype_levels)) +
-  coord_cartesian(expand = FALSE) +
-  theme_void(base_size = 22) +
-  theme(
-    legend.position = "none",
-    plot.margin = margin(6, 0, 6, 6)
-  )
-
-# --------------------------
-# Combine with patchwork (narrow annotation + main heatmap)
-# --------------------------
-p <- p_ann + p_heat + plot_layout(widths = c(0.06, 1))
+p <- p_heat
 
 # --------------------------
 # Save

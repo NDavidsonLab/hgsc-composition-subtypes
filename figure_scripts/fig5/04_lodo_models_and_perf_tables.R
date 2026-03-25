@@ -12,7 +12,30 @@ classes <- obj$classes
 n_expr_pcs <- obj$n_expr_pcs
 
 # ----------------------------
-# Model fitters (same as your monolith)
+# Build sample_key -> TCGA patient_id map
+# ----------------------------
+tcga_rnaseq_file <- "data_local/merged/merged_TCGA.RNASeqV2_eset.csv"
+tcga_micro_file  <- "data_local/merged/merged_TCGA_microarray.csv"
+
+tcga_map_rna <- build_tcga_patient_map_from_file(tcga_rnaseq_file)
+tcga_map_ma  <- build_tcga_patient_map_from_file(tcga_micro_file)
+
+patient_map_dt <- unique(rbindlist(list(tcga_map_rna, tcga_map_ma), fill = TRUE))
+
+message("[INFO] TCGA patient map rows: ", nrow(patient_map_dt))
+message("[INFO] Unique TCGA patients in map: ", uniqueN(patient_map_dt$patient_id))
+
+# Optional diagnostic: how many overlap between the two TCGA datasets?
+rna_patients <- unique(tcga_map_rna$patient_id)
+ma_patients  <- unique(tcga_map_ma$patient_id)
+overlap_patients <- intersect(rna_patients, ma_patients)
+
+message("[INFO] TCGA RNA-seq unique patients: ", length(rna_patients))
+message("[INFO] TCGA microarray unique patients: ", length(ma_patients))
+message("[INFO] Overlapping TCGA patients across platforms: ", length(overlap_patients))
+
+# ----------------------------
+# Model fitters
 # ----------------------------
 fit_predict_multinom <- function(train_df, test_df, y_col, x_cols, classes) {
   keep_cols <- intersect(c("sample_key", y_col, x_cols), names(train_df))
@@ -206,14 +229,28 @@ pred_all  <- list()
 prob_all  <- list()
 
 for (ds_hold in datasets) {
-  train_df <- dt[dataset != ds_hold]
-  test_df  <- dt[dataset == ds_hold]
+  train_df_raw <- dt[dataset != ds_hold]
+  test_df_raw  <- dt[dataset == ds_hold]
+
+  # Remove any training samples belonging to patients present in the held-out set
+  filt <- drop_overlap_patients_from_training(
+    train_df = train_df_raw,
+    test_df = test_df_raw,
+    patient_map_dt = patient_map_dt
+  )
+
+  train_df <- filt$train_df
+  test_df  <- filt$test_df
+
+  message("[INFO] holdout ", ds_hold,
+          " | holdout patients with TCGA IDs = ", filt$n_holdout_patients,
+          " | training rows removed due to overlap = ", filt$n_train_removed)
 
   train_keys <- intersect(train_df$sample_key, colnames(expr_z))
   test_keys  <- intersect(test_df$sample_key,  colnames(expr_z))
 
   if (length(train_keys) < 60 || length(test_keys) < 20) {
-    message("[SKIP] holdout ", ds_hold, " (too few expr samples).")
+    message("[SKIP] holdout ", ds_hold, " (too few expr samples after overlap filtering).")
     next
   }
 
@@ -236,9 +273,11 @@ for (ds_hold in datasets) {
     next
   }
 
-  met <- data.table(
+    met <- data.table(
     dataset_holdout = ds_hold,
     n_test = length(out_comp_mn$y_true),
+    n_holdout_patients_tcga = filt$n_holdout_patients,
+    n_train_removed_overlap = filt$n_train_removed,
 
     acc_mn_comp    = mean(out_comp_mn$y_pred == out_comp_mn$y_true),
     balacc_mn_comp = balanced_accuracy(out_comp_mn$y_true, out_comp_mn$y_pred, classes),
