@@ -1,4 +1,4 @@
-# scripts/fig5/00_helpers.R
+# Helper functions supporting Figure 5 analysis, modeling, and evaluation.
 suppressPackageStartupMessages({
   library(data.table)
   library(ggplot2)
