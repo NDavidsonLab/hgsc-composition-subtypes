@@ -109,8 +109,14 @@ dummy <- tibble::tibble(
 
 plot_df <- dplyr::bind_rows(merged_long, dummy)
 
-set.seed(1)  # deterministic jitter
-
+# ------------------------------------------------------------
+# Plot: Cell-type proportions by HGSC subtype
+# - Each facet = one cell type
+# - X-axis = consensusOV subtype (IMR, DIF, PRO, MES)
+# - Y-axis = inferred cell-type proportion
+# - Boxplots summarize distributions; jittered points show samples
+# ------------------------------------------------------------
+set.seed(1)
 p <- ggplot(plot_df, aes(x = subtype, y = proportion, fill = subtype)) +
   geom_boxplot(
     outlier.shape = NA,
@@ -122,7 +128,7 @@ p <- ggplot(plot_df, aes(x = subtype, y = proportion, fill = subtype)) +
   geom_point(
     position = position_jitter(width = 0.14, height = 0, seed = 1),
     alpha = 0.25,
-    size = 0.65,
+    size = 1.0,
     shape = 16,
     colour = "grey10"
   ) +
