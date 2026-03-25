@@ -1,4 +1,4 @@
-# scripts/fig5/04_lodo_models_and_perf_tables.R
+# Performs leave-one-dataset-out (LODO) classification to compare composition vs expression-based prediction of subtypes, outputting performance metrics and predicted probabilities.
 source("scripts/fig5/00_helpers.R")
 
 args <- commandArgs(trailingOnly = TRUE)
