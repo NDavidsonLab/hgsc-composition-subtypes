@@ -1,4 +1,4 @@
-# scripts/fig5/05_fig5B_roc_meanSD_and_SuppTableS8.R
+# Derives ROC curves and AUC from LODO predictions, summarizes performance across folds, and outputs Fig5B and Supplementary Table S8.
 source("scripts/fig5/00_helpers.R")
 
 args <- commandArgs(trailingOnly = TRUE)
