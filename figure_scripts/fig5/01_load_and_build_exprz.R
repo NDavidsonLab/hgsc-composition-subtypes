@@ -1,4 +1,4 @@
-# scripts/fig5/01_load_and_build_exprz.R
+# Load, clean, and integrate metadata and expression data to generate z-scored expression matrices and modeling inputs (dt, expr_z) for downstream analyses.
 source("scripts/fig5/00_helpers.R")
 
 args <- commandArgs(trailingOnly = TRUE)
