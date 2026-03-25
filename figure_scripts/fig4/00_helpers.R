@@ -1,4 +1,4 @@
-# scripts/fig4/00_helpers.R
+# Helper functions for Figure 4 scripts.
 
 suppressPackageStartupMessages({
   library(data.table)
