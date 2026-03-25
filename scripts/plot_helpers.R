@@ -1,4 +1,4 @@
-# scripts/plot_helpers.R
+# Plot helper functions and styling utilities used for Figures 2 and 3.
 suppressPackageStartupMessages({
   library(ggplot2)
   library(dplyr)
@@ -15,10 +15,10 @@ suppressPackageStartupMessages({
 subtype_levels <- c("IMR", "DIF", "PRO", "MES")
 
 subtype_colors <- c(
-  IMR = "#6A3D9A",
-  DIF = "#4D4D4D",
-  PRO = "#1F4E79",
-  MES = "#8C2D23"
+  IMR = "#000000",  # black
+  DIF = "#CC2C7A",  # magenta
+  PRO = "#00A9A5",  # turquoise
+  MES = "#6E6E6E"   # medium gray
 )
 
 scale_fill_subtype <- function(...) {
