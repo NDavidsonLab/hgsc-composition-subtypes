@@ -2,6 +2,11 @@
 
 This repository contains a reproducible analysis framework for studying the relationship between tumor cellular composition and transcriptomic subtype structure in high-grade serous carcinoma (HGSC).
 
+**Manuscript:**  
+*Transcriptomic subtypes in high-grade serous ovarian cancer are driven by tumor cellular composition*
+
+**Preprint:**  
+bioRxiv (link to be updated)
 It includes:
 
 1. A **Snakemake pipeline** for data download, harmonization, subtyping, deconvolution, and merging.
