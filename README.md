@@ -1,7 +1,5 @@
 # Transcriptomic subtypes in high-grade serous ovarian cancer are driven by tumor cellular composition #
 
-This repository contains a reproducible analysis framework for studying the relationship between tumor cellular composition and transcriptomic subtype structure in high-grade serous carcinoma (HGSC).
-
 **Authors:**  
 Stephanie Tanis, Manoel Lixandrao, Adriana Ivich, Laurie Grieshober, Katherine Anne Lawson-Michod, Lindsay J. Collin, Lauren C. Peres, Lucas A. Salas, Jeffrey R. Marks, Benjamin G. Bitler, Casey S. Greene, Joellen M. Schildkraut, Jennifer A. Doherty, Natalie R. Davidson  
 
@@ -10,6 +8,8 @@ bioRxiv (DOI/link to be updated)
 
 **Manuscript:**  
 (DOI/link to be updated)
+
+This repository contains a reproducible analysis framework for studying the relationship between tumor cellular composition and transcriptomic subtype structure in high-grade serous carcinoma (HGSC).
 
 ---
 
