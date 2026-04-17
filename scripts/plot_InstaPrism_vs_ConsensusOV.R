@@ -179,14 +179,14 @@ theme_scatter_facets <- function(base_size = 24) {
   theme_classic(base_size = base_size) +
     theme(
       strip.background = element_blank(),
-      strip.text = element_text(face = "plain", size = base_size * 0.70),
+      strip.text = element_text(face = "plain", size = base_size * 0.70, color = "grey30"),
 
-      panel.border = element_rect(fill = NA, colour = "grey30", linewidth = 0.6),
+      panel.border = element_rect(fill = NA, colour = "grey50", linewidth = 0.6),
 
-      axis.line = element_line(linewidth = 0.6, colour = "grey10"),
-      axis.ticks = element_line(linewidth = 0.6, colour = "grey10"),
+      axis.line = element_line(linewidth = 0.6, colour = "grey50"),
+      axis.ticks = element_line(linewidth = 0.6, colour = "grey50"),
       axis.ticks.length = unit(2.5, "pt"),
-      axis.text = element_text(size = base_size * 0.75, colour = "grey10"),
+      axis.text = element_text(size = base_size * 0.75, colour = "grey30"),
 
       axis.title = element_blank(),
       legend.position = "none",
@@ -212,7 +212,8 @@ three_ticks <- function(xmax_raw) {
 }
 
 # ---- Build one subtype block (3x3 independent x-scales, y fixed 0..1) ----
-make_subtype_plot <- function(st) {
+make_subtype_plot <- function(st, r2_pop_threshold = 0.195,
+                              alpha_pop = 0.9, alpha_fade = 0.35) {
   df_st <- merged_long %>% filter(subtype == st)
 
   cell_levels <- levels(df_st$cell_type)
@@ -226,31 +227,47 @@ make_subtype_plot <- function(st) {
     xmax <- max(x_breaks)
 
     r2 <- NA_real_
-    if (nrow(d) >= 3 && sd(d$proportion, na.rm = TRUE) > 0 && sd(d$probability, na.rm = TRUE) > 0) {
+    if (nrow(d) >= 3 &&
+        sd(d$proportion, na.rm = TRUE) > 0 &&
+        sd(d$probability, na.rm = TRUE) > 0) {
       r2 <- summary(lm(probability ~ proportion, data = d))$r.squared
     }
+
+    is_pop <- !is.na(r2) && r2 > r2_pop_threshold
+
+    point_outline_color <- if (is_pop) "black" else "grey60"
+    line_color <- if (is_pop) "black" else "grey60"
+    point_alpha <- if (is_pop) alpha_pop else alpha_fade
     r2_label <- ifelse(is.na(r2), "R\u00B2 = NA", sprintf("R\u00B2 = %.3f", r2))
 
     ggplot(d, aes(x = proportion, y = probability)) +
       geom_point(
-        fill = celltype_colors[[ct]],
+        fill = celltype_colors[[as.character(ct)]],
         shape = 21,
-        color = "black",
-        stroke = 0.30,
-        alpha = 0.85,
-        size = 2.2
+        color = point_outline_color,
+        stroke = 0.35,
+        alpha = point_alpha,
+        size = 2.4
       ) +
-      geom_smooth(method = "lm", se = FALSE, color = "black", linetype = "dashed", linewidth = 0.9) +
+      geom_smooth(
+        method = "lm",
+        se = FALSE,
+        color = line_color,
+        linetype = "dashed",
+        linewidth = 0.9,
+        alpha = point_alpha
+      ) +
       geom_label(
         inherit.aes = FALSE,
         x = Inf, y = Inf,
         label = r2_label,
         hjust = 1.05, vjust = 1.15,
         size = 5.0,
-        color = "black",
+        color = if (is_pop) "black" else "grey40",
         fill = "white",
         alpha = 0.85,
-        label.size = 0
+        label.size = 0,
+        fontface = if (is_pop) "bold" else "plain"
       ) +
       coord_cartesian(xlim = c(0, xmax), ylim = c(0, 1), expand = FALSE) +
       scale_x_continuous(
@@ -259,9 +276,14 @@ make_subtype_plot <- function(st) {
         labels = scales::label_number(accuracy = 0.01)
       ) +
       theme_scatter_facets(base_size = 20) +
-      labs(title = ct, x = NULL, y = NULL) +
+      labs(title = as.character(ct), x = NULL, y = NULL) +
       theme(
-        plot.title = element_text(face = "plain", size = 16, hjust = 0.5)
+        plot.title = element_text(
+          face = "plain",
+          size = 16,
+          hjust = 0.5,
+          color = "black"
+        )
       )
   })
 
@@ -269,12 +291,11 @@ make_subtype_plot <- function(st) {
     plot_annotation(
       title = st,
       theme = theme(
-        plot.title  = element_text(size = 24, face = "plain", hjust = 0.5),
+        plot.title = element_text(size = 24, face = "plain", hjust = 0.5),
         plot.margin = margin(10, 10, 10, 10)
       )
     )
 }
-
 plots <- lapply(levels(merged_long$subtype), make_subtype_plot)
 plots_named <- setNames(plots, levels(merged_long$subtype))
 

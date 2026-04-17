@@ -468,10 +468,11 @@ p4B <- ggplot(longB, aes(PC1, PC2)) +
   ) +
   facet_wrap(~ cell_type, ncol = 3) +
   scale_fill_gradientn(
-    colours = c("#F7FBFF", "#6BAED6", "#08306B"),
-    limits = c(0, 1),
-    oob = squish
-  ) +
+  colors = c("#F7FBFF", "#C6DBEF", "#6BAED6", "#2171B5", "#08306B"),
+  limits = c(0, 1),
+  values = scales::rescale(c(0, 0.08, 0.20, 0.55, 1)),
+  oob = squish
+) +
   theme_scatter_facets(base_size = BASE_PA) +
   theme(
     legend.position = "right",
