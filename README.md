@@ -2,22 +2,55 @@
 
 This repository contains a reproducible analysis framework for studying the relationship between tumor cellular composition and transcriptomic subtype structure in high-grade serous carcinoma (HGSC).
 
-**Manuscript:**  
-*Transcriptomic subtypes in high-grade serous ovarian cancer are driven by tumor cellular composition*  
+**Transcriptomic subtypes in high-grade serous ovarian cancer are driven by tumor cellular composition**  
 
 **Authors:**  
 Stephanie Tanis, Manoel Lixandrao, Adriana Ivich, Laurie Grieshober, Katherine Anne Lawson-Michod, Lindsay J. Collin, Lauren C. Peres, Lucas A. Salas, Jeffrey R. Marks, Benjamin G. Bitler, Casey S. Greene, Joellen M. Schildkraut, Jennifer A. Doherty, Natalie R. Davidson  
 
 **Preprint:**  
-bioRxiv (DOI/link to be updated)
+bioRxiv (DOI/link to be updated)  
 
-It includes:
+**Manuscript:**  
+(DOI/link to be updated)
 
-1. A **Snakemake pipeline** for data download, harmonization, subtyping, deconvolution, and merging.
-2. Standalone **figure drivers** that fully reproduce manuscript plots for Fig4 and Fig5 from processed outputs.
-3. Additional **standalone plotting scripts** (`figure_scripts/misc/`) for analyses using external datasets (e.g., BuDDI simulations and Ivich et al., 2026 cell type proportions).
+---
 
-The workflow separates **data generation** from **figure reproduction**.
+## Scope
+
+This repository contains the **complete analysis framework for the manuscript**, including:
+
+- Acquisition and harmonization of real-world tumor datasets  
+- Subtype assignment and deconvolution  
+- Integrated analyses linking composition to transcriptomic structure  
+- Generation of all main manuscript figures  
+
+Simulation data used in selected analyses (e.g., BuDDI-derived datasets) are **consumed as inputs but not generated here**.
+
+Simulation generation is handled in a separate repository:
+
+- **HGSC_subtype_deconvolution (NDavidsonLab)** — upstream simulation framework
+
+---
+
+## What This Repository Contains
+
+1. A **Snakemake pipeline** for data download, harmonization, subtyping, deconvolution, and merging of bulk tumor datasets  
+2. Standalone **figure drivers** that fully reproduce manuscript Figures 4 and 5 from processed outputs  
+3. Additional **standalone plotting scripts** (`figure_scripts/misc/`) for analyses using external datasets (e.g., BuDDI simulations and Ivich et al., 2026 cell type proportions)
+
+The workflow separates **data processing and integration** from **figure generation**, while allowing incorporation of external datasets.
+
+---
+
+## Quick Start
+
+```bash
+# 1. Run the full data pipeline (real-world tumor data)
+snakemake --cores 8
+
+# 2. Reproduce manuscript figures
+Rscript figure_scripts/fig4/99_run_Fig4_ALL.R ...
+Rscript figure_scripts/fig5/99_run_Fig5_ALL.R ...
 
 ---
 
