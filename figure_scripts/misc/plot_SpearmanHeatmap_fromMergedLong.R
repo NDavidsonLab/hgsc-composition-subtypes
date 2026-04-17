@@ -16,7 +16,6 @@
 #
 # Notes:
 #   - Uses a shared diverging color scale across both panels based on max(|rho|) across BOTH inputs.
-#   - Each heatmap panel keeps the same internal dimensions as your original single-panel heatmap.
 # ============================================================
 
 suppressPackageStartupMessages({
@@ -46,7 +45,7 @@ clean_label_from_path <- function(path) {
   nm
 }
 
-# ---- normalization (matches your scatter script behavior) ----
+# ---- normalization (matches scatter script behavior) ----
 normalize_celltype <- function(x) {
   x %>%
     str_replace_all("_", " ") %>%
@@ -122,7 +121,7 @@ as_rho_table <- function(dt) {
   }
 
   # -------------------------
-  # Case C: "merged wide" (your merged_ALL.csv)
+  # Case C: "merged wide" (merged_ALL.csv)
   #   - one row per sample
   #   - cell-type proportions as columns
   #   - subtype probabilities IMR/DIF/PRO/MES as columns
@@ -132,7 +131,7 @@ as_rho_table <- function(dt) {
   has_subprob <- all(subtype_levels %in% nm)
   has_id <- any(c("sample_global", "id", "sample") %in% nm)
 
-  # candidate celltype columns (accept either your exact names or close variants)
+  # candidate celltype columns (accept either exact names or close variants)
   # We'll look for anything that normalizes into one of plotted cell types.
   target_celltypes <- c("T cell","B cell","Monocyte","Dendritic cell","Mast cell",
                         "Plasma cell","Endothelial cell","Fibroblast","Epithelial cell")
@@ -317,7 +316,7 @@ dir.create(dirname(out_tiff), recursive = TRUE, showWarnings = FALSE)
 dir.create(dirname(out_png),  recursive = TRUE, showWarnings = FALSE)
 
 # --------------------------
-# Palette / ordering (match your paper)
+# Palette / ordering
 # --------------------------
 subtype_levels <- c("IMR", "DIF", "PRO", "MES")
 
