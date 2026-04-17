@@ -4,9 +4,9 @@
 #
 # Standalone script to:
 #   (1) plot subtype probability vs cell-type proportion scatterplots
-#       across simulated tumors, and
+#       across simulated tumors (Fig 2A-D), and
 #   (2) recalculate linear regression statistics after restricting
-#       cell-type proportions to the range observed in primary HGSC tumors.
+#       cell-type proportions to the range observed in primary HGSC tumors (Supp Fig 2).
 #
 # Input:
 #   Excel/CSV/TSV file in LONG format with columns:
