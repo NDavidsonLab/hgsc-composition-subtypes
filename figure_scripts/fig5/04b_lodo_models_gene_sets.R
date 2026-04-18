@@ -1,4 +1,5 @@
 # Performs leave-one-dataset-out (LODO) classification across gene sets (all genes, published markers, non-markers) to compare their ability to predict subtypes.
+# This is specifically to generate LODO curves for Supp Fig 9
 source("scripts/fig5/00_helpers.R")
 
 args <- commandArgs(trailingOnly = TRUE)

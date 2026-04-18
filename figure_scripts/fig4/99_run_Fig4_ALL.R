@@ -2,9 +2,11 @@
 # ============================================================
 # Fig4 — DRIVER (run PCA tables + lollipops + Hallmark GSEA)
 #   - runs Fig4 scripts in the correct order:
-#       (1) 01_pca_loadings_ALL.R
-#       (2) 02_lollipop_loadings.R
-#       (3) 03_gsea_hallmark_loadings.R
+#       (1)   01_pca_loadings_ALL.R
+#       (1.5) 04_pca_plots.R
+#       (2)   02_lollipop_loadings.R
+#       (3)   03_gsea_hallmark_loadings.R
+#
 #   - passes through common paths + parameters
 #
 # Usage:

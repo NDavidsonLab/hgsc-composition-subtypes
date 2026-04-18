@@ -1,4 +1,4 @@
-# Aggregates LODO predictions across gene sets to compute ROC curves and AUC, summarizes performance across datasets, and outputs Supplementary Fig S7 and tables.
+# Aggregates LODO predictions across gene sets to compute ROC curves and AUC, summarizes performance across datasets, and outputs Supp Fig S9 and tables.
 source("scripts/fig5/00_helpers.R")
 
 args <- commandArgs(trailingOnly = TRUE)
