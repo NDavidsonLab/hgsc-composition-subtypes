@@ -66,8 +66,6 @@ n_expr_pcs      <- as.integer(args[5])
 
 # Robust to shell splitting on spaces:
 celltypes_csv   <- paste(args[6:length(args)], collapse = " ")
-# Robust to shell splitting on spaces:
-celltypes_csv <- paste(args[6:length(args)], collapse = " ")
 
 # Make input robust to underscores vs spaces
 celltypes_csv <- gsub("_", " ", celltypes_csv)
