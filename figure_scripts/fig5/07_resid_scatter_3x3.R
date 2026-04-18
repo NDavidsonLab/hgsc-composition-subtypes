@@ -1,5 +1,5 @@
 # Plots residualized PC1/PC2 scores against cell-type proportions (3x3 panels) to evaluate residual composition effects by subtype.
-# scripts/fig5/07_suppFig5_6_resid_scatter_3x3.R
+# scripts/fig5/07_resid_scatter_3x3.R
 
 source("scripts/fig5/00_helpers.R")
 

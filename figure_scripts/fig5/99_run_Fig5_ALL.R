@@ -9,7 +9,9 @@
 #       (4) 04_lodo_models_and_perf_tables.R
 #       (5) 05_fig5B_roc_meanSD_and_SuppTableS8.R
 #       (6) 06_fig5C_5D_density_PCresid.R
-#       (7) 07_suppFig5_6_resid_scatter_3x3.R
+#       (7) 07_resid_scatter_3x3.R
+#       (4b) 04b_lodo_gene_sets.R
+#       (5b) 05b_roc_gene_sets_meanSD.R
 #   - passes through common paths + parameters
 #
 # Usage:
@@ -84,9 +86,11 @@ s03 <- file.path(script_dir, "03_fig5A_adjR2_probs_by_props.R")
 s04 <- file.path(script_dir, "04_lodo_models_and_perf_tables.R")
 s05 <- file.path(script_dir, "05_fig5B_roc_meanSD_and_SuppTableS8.R")
 s06 <- file.path(script_dir, "06_fig5C_5D_density_PCresid.R")
-s07 <- file.path(script_dir, "07_suppFig5_6_resid_scatter_3x3.R")
+s07 <- file.path(script_dir, "07_resid_scatter_3x3.R")
+s04b <- file.path(script_dir, "04b_lodo_gene_sets.R")
+s05b <- file.path(script_dir, "05b_roc_gene_sets_meanSD.R")
 
-for (s in c(s01, s02, s03, s04, s05, s06, s07)) {
+for (s in c(s01, s02, s03, s04, s04b, s05, s05b, s06, s07)) {
   if (!file.exists(s)) {
     stop(
       "Driver cannot find script: ", s,
@@ -157,9 +161,24 @@ if (!file.exists(lodo_path)) {
 }
 
 # ============================================================
+# Step 4b: LODO gene-set benchmarking (Supp Fig S7)
+# ============================================================
+run_step(c("Rscript", s04b, out_dir))
+
+lodo_gene_sets_path <- file.path(out_dir, "objects", "S7_lodo_gene_sets_perf_prob.rds")
+if (!file.exists(lodo_gene_sets_path)) {
+  stop("Missing expected output after Step 4b: ", lodo_gene_sets_path)
+}
+
+# ============================================================
 # Step 5: Fig5B + SuppTable S8 — ROC/AUC summaries
 # ============================================================
 run_step(c("Rscript", s05, out_dir))
+
+# ============================================================
+# Step 5b: ROC/AUC for gene-set LODO (Supp Fig S7)
+# ============================================================
+run_step(c("Rscript", s05b, out_dir))
 
 # ============================================================
 # Step 6: Fig5C/Fig5D — density plots of residual PCs
