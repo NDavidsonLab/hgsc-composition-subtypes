@@ -1,0 +1,70 @@
+# Figure 3: how to run
+
+From the repository root:
+
+    Rscript scripts/fig3/99_run_Fig3.R results/Fig3_composition
+
+Arguments:
+
+    out_dir      directory for the panels, created if absent
+    merged_ALL   optional; defaults to the deconvolution pipeline's output
+    fig2_dir     optional; defaults to results/Fig2_designs
+
+## What it needs first
+
+The deconvolution pipeline, for merged_ALL.csv: 2,161 tumors across ten
+cohorts, each row carrying an inferred proportion, the consensusOV call
+and the four subtype probabilities.
+
+Figure 2, for the crossover positions panel B marks.
+
+The simulation pipeline, for the empirical design panel D compares
+against.
+
+The expanded reference used in row 3 of E-G:
+
+    data_local/deconvolution/instaprism_output_Schildkraut_with_adipocytes_Ivich.xlsx
+
+That file is not produced by either pipeline. It is the Schildkraut
+cohort deconvolved against the fourteen-population reference of Ivich et
+al., which combines GSE217517 with adipocytes from GSE176171, and it was
+provided rather than derived here. Copy it into data_local/deconvolution.
+
+The driver checks all four inputs and names which is missing.
+
+## The panels
+
+    Fig3A   the cohort table, drawn by hand
+    Fig3B   subtype probability against inferred proportion, binned,
+            for fibroblast, monocyte and epithelial cell
+    Fig3C   the same three pairings within each cohort, as a Spearman
+            correlation with a bootstrap interval
+    Fig3D   every compartment against every subtype, in the simulated
+            and the primary tumors
+    Fig3EFG epithelial proportion against all four subtypes, three rows:
+            all cohorts, Schildkraut alone, and Schildkraut deconvolved
+            against the expanded fourteen-population reference
+    Fig3H   residuals from a model of subtype probability on all nine
+            proportions
+
+E, F and G come out of one call as three rows of one file. Row 2 differs
+from row 1 by cohort only, and row 3 from row 2 by reference only, so
+each row isolates one thing and they share an axis. Drawn separately they
+would each get their own scale and the comparison would be by eye.
+
+## What it writes
+
+PNG only, at 300 dpi.
+
+    results/Fig3_composition/Fig3B.png
+    ...through Fig3H.png
+
+and the numbers behind them, including Fig3C_values.tsv with the
+per-cohort correlations and their intervals, and Fig3E_stats.csv through
+Fig3G_stats.csv with the regressions.
+
+## Note on cell type names
+
+merged_ALL.csv carries the deconvolution reference's own labels, where
+the epithelial compartment is `malignant`. The scripts relabel it for the
+panels; the driver passes the reference name.

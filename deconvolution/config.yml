@@ -1,0 +1,264 @@
+# ================================================================
+# HGSC deconvolution pipeline configuration
+#
+# Paths are relative to deconvolution/, which is where the workflow runs
+# from. Nothing points outside the repository.
+#
+# Three locations, and the distinction matters:
+#
+#   data_path        inputs and intermediates, under data_local, which
+#                    is outside version control
+#   local_data_path  what this pipeline writes: deconvolution input and
+#                    output, merged tables, the master gene list
+#   results_path     figures and tables, shared with the other pipelines
+#
+# The single-cell chunks are NOT fetched here. reference/ downloads and
+# splits GSE180661 once for both pipelines; run it first.
+# ================================================================
+
+# ------------------------------------------------
+# Project paths
+# ------------------------------------------------
+data_path:       "../data_local/deconvolution"
+local_data_path: "../data_local/deconvolution"
+results_path:    "../results"
+plot_path:       "../results/deconvolution"
+
+geo_cache_dir: "../data_local/deconvolution/geo_cache"
+
+# only needed if GEO raw count tables use Ensembl IDs and you want SYMBOLs
+ensembl_to_symbol: true
+
+# ------------------------------------------------
+# Controlled access
+#
+# Schildkraut comes through dbGaP under phs002262.v3.p1 and cannot be
+# redistributed. Request it, then point these at your copy.
+#
+# If the files are absent the pipeline drops that cohort and reports
+# which ones it is running, rather than failing. Every other cohort here
+# is fetched automatically. See README.md for what the nine public
+# cohorts do and do not cover.
+# ------------------------------------------------
+nonpublic_paths:
+  SCHILDKRAUT_white_rds: "/data/Schildkraut/rna_seq_salmon_gene_quant_full_annotated.RDS"
+  SCHILDKRAUT_black_rds: "/data/Schildkraut/rna_seq_full_salmon_gene_quant_full_annotated.RDS"
+
+# ------------------------------------------------
+# Scale guard (applies to geo_series_matrix mode)
+# ------------------------------------------------
+# Hard gate so a two-colour or gene-centred dataset can never silently
+# enter the pipeline again.
+scale_guard:
+  max_pct_negative: 10      # one-colour intensities are essentially all positive
+  min_gene_median_iqr: 1.0  # centred data collapses per-gene medians toward 0
+  enforce: true             # set false only to inspect a dataset deliberately
+
+# ------------------------------------------------
+# Dataset registry
+# ------------------------------------------------
+datasets:
+
+  # ============================================================
+  # Single-cell reference
+  #
+  # Produced by reference/, not here. chunks_dir points at what that
+  # workflow wrote; this pipeline reads part_1 to build the
+  # deconvolution reference and the master gene list.
+  # ============================================================
+  GSE180661:
+    type: "singlecell"
+    mode: "chunked10x"
+    chunks_dir: "../data_local/GSE180661"
+    meta_file:  "../data_local/GSE180661/GSE180661_GEO_cells.tsv"
+    h5_file:    "GSE180661_matrix.h5"
+    chunk_size: 100000
+    sample_n: 100000
+    seed: 302
+    shuffle_seed: 302
+    cleanup_split_stage: true
+
+  # ============================================================
+  # TCGA RNA-seq
+  # ============================================================
+  # NOTE: this route (prepare_rnaseq.R) applies NO histology/grade
+  # filter. Verify the cached RDS is already HGSC-only before trusting N.
+  TCGA.RNASeqV2_eset:
+    type: "bulk"
+    mode: "rna_seq"
+    meta_file: "../data_local/deconvolution/TCGA/TCGA_OV_survival.tsv"
+    rds_file:  "../data_local/deconvolution/0_data/sce_objects/TCGA.RNASeqV2_eset.rds"
+    curatedod_object: "TCGA.RNASeqV2_eset"
+
+  # ============================================================
+  # TCGA microarray
+  # ============================================================
+  TCGA_microarray:
+    type: "microarray"
+    mode: "curatedOD_microarray_local"
+    expr_file: "../data_local/deconvolution/0_data/sce_objects/TCGA_expr.csv"
+    meta_file: "../data_local/deconvolution/0_data/sce_objects/TCGA_meta.csv"
+    rds_file:  "../data_local/deconvolution/0_data/sce_objects/TCGA.rds"
+    curatedod_object: "TCGA_eset"
+
+  # ============================================================
+  # curatedOvarianData microarrays
+  #
+  # Fetched from the curatedOvarianData Bioconductor package by
+  # scripts/fetch_curatedOD_export.R if the files below are absent.
+  # ============================================================
+
+  GSE26712:
+    type: "bulk"
+    mode: "curatedOD_microarray_local"
+    expr_file: "../data_local/deconvolution/0_data/sce_objects/GSE26712_expr.csv"
+    meta_file: "../data_local/deconvolution/0_data/sce_objects/GSE26712_meta.csv"
+    rds_file:  "../data_local/deconvolution/0_data/sce_objects/GSE26712.rds"
+    curatedod_object: "GSE26712_eset"
+
+  # --- Tothill / AOCS -----------------------------------------
+  # Affymetrix U133 Plus 2.0, one-colour. Pipeline retained 147 HGSC.
+  GSE9891:
+    type: "bulk"
+    mode: "curatedOD_microarray_local"
+    expr_file: "../data_local/deconvolution/0_data/sce_objects/GSE9891_expr.csv"
+    meta_file: "../data_local/deconvolution/0_data/sce_objects/GSE9891_meta.csv"
+    rds_file:  "../data_local/deconvolution/0_data/sce_objects/GSE9891.rds"
+    curatedod_object: "GSE9891_eset"
+
+  # --- Bentink ------------------------------------------------
+  # Illumina beadchip, one-colour. Pipeline retained 129 HGSC.
+  # CAUTION: only 10,357 genes; 30.3% overlap with the InstaPrism
+  # reference, vs 52.2% for the Affymetrix cohorts. Check whether its
+  # proportion estimates are systematically shifted before pooling.
+  E.MTAB.386:
+    type: "bulk"
+    mode: "curatedOD_microarray_local"
+    expr_file: "../data_local/deconvolution/0_data/sce_objects/E.MTAB.386_expr.csv"
+    meta_file: "../data_local/deconvolution/0_data/sce_objects/E.MTAB.386_meta.csv"
+    rds_file:  "../data_local/deconvolution/0_data/sce_objects/E.MTAB.386.rds"
+    curatedod_object: "E.MTAB.386_eset"
+
+  # --- Dressman -----------------------------------------------
+  # Affymetrix U133A, one-colour. Pipeline retained 57 HGSC.
+  # 35.8% reference overlap - same caution as E.MTAB.386.
+  PMID17290060:
+    type: "bulk"
+    mode: "curatedOD_microarray_local"
+    expr_file: "../data_local/deconvolution/0_data/sce_objects/PMID17290060_expr.csv"
+    meta_file: "../data_local/deconvolution/0_data/sce_objects/PMID17290060_meta.csv"
+    rds_file:  "../data_local/deconvolution/0_data/sce_objects/PMID17290060.rds"
+    curatedod_object: "PMID17290060_eset"
+
+  # --- Mok ----------------------------------------------------
+  # Affymetrix U133 Plus 2.0, one-colour. Pipeline retained 53 HGSC.
+  GSE18520:
+    type: "bulk"
+    mode: "curatedOD_microarray_local"
+    expr_file: "../data_local/deconvolution/0_data/sce_objects/GSE18520_expr.csv"
+    meta_file: "../data_local/deconvolution/0_data/sce_objects/GSE18520_meta.csv"
+    rds_file:  "../data_local/deconvolution/0_data/sce_objects/GSE18520.rds"
+    curatedod_object: "GSE18520_eset"
+
+  # ============================================================
+  # REMOVED - failed the scale screen. Kept as a record only.
+  # ============================================================
+  #
+  # GSE32062  Agilent-014850 4x44K G4112F (GPL6480). TWO-COLOUR.
+  #           63.0% negative values, gene-median IQR 5.03.
+  #           Excluded by Hippen et al. for the same reason.
+  #
+  # GSE49997  ABI Human Genome Survey Array v2.
+  #           22.2% negative, gene-median IQR 0.35 => per-gene centred.
+  #
+  # Also screened and rejected: GSE17260 (gene-centred, IQR 0.00),
+  # GSE73614 (Mayo; two-colour vs a 106-sample reference pool),
+  # GSE13876 (Operon two-colour despite passing the numeric check -
+  # the platform string is the giveaway), GSE51088, GSE8842,
+  # GSE30009, GSE32063, GSE12418.
+
+  # ============================================================
+  # RNA-seq from GEO
+  # ============================================================
+
+  GSE240929:
+    type: "bulk"
+    mode: "geo_raw_tar"
+    gse_id: "GSE240929"
+
+  # --- GSE102073: DISABLED -------------------------------------
+  # The GEO Series Matrix for this accession contains no expression
+  # values - the counts are published as a supplementary file instead.
+  # To enable:
+  #   1. GEOquery::getGEOSuppFiles("GSE102073", baseDir = <geo_cache_dir>)
+  #   2. Inspect the count table; confirm it is gene x sample counts
+  #   3. Add it here as an explicit expr_file with a matrix-file mode
+  # Left commented so it does not fail the pipeline in the meantime.
+  #
+  # GSE102073:
+  #   type: "bulk"
+  #   mode: "geo_series_matrix"
+  #   gse_id: "GSE102073"
+  #   inspect_only: false
+  #   allow_supp_fallback: true
+
+  # ============================================================
+  # GEO Series Matrix microarrays
+  # ============================================================
+
+  # --- ICON7 trial ---------------------------------------------
+  # Illumina HumanHT-12 WG-DASL V4.0 R2 beadchip. One-colour.
+  # Inspection run: 29,377 features x 380 samples; 0% negative values;
+  # gene-median IQR 4.7; channel_count = 1. Passes the scale guard.
+  #
+  # Notes for downstream analysis:
+  #   - treatment:ch1 is a RANDOMISED bevacizumab arm. Include as a
+  #     covariate or state the exclusion; do not ignore it.
+  #   - debulking_status:ch1 has THREE levels (OPTIMAL / SUB-OPTIMAL /
+  #     Inoperable). Inoperable is folded into suboptimal for consistency
+  #     with the other cohorts; check the count and run a sensitivity
+  #     analysis treating it as its own level.
+  #   - t1_cluster_name:ch1 carries the original authors' TCGA subtype
+  #     calls. Useful as an independent check on consensusOV.
+  #   - data_row_count takes two values (29377 / 19937), so some samples
+  #     were quantified against a different annotation. Check whether
+  #     that tracks with plate or sentrix_id.
+  #   - manuscript_analysis359:ch1 flags the 359 samples used in the
+  #     original publication.
+  GSE140082:
+    type: "bulk"
+    mode: "geo_series_matrix"
+    gse_id: "GSE140082"
+    inspect_only: false
+    allow_supp_fallback: false
+    hgsc_filter:
+      - field: "histology.serous:ch1"
+        values: ["serous"]
+      - field: "newgrade:ch1"
+        values: ["high.grade"]
+    survival_fields:
+      time: "final_ostm:ch1"
+      status: "final_osid:ch1"
+      status_event_values: ["1"]
+    extra_fields:
+      - "final_pfstm:ch1"
+      - "final_pfsid:ch1"
+      - "figo_stage:ch1"
+      - "debulking_status:ch1"
+      - "age:ch1"
+      - "treatment:ch1"
+      - "t1_cluster_name:ch1"
+      - "manuscript_analysis359:ch1"
+      - "plate:ch1"
+      - "sentrix_id:ch1"
+
+  # ============================================================
+  # SCHILDKRAUT RNA-seq (controlled access; two RDS files)
+  # ============================================================
+  SCHILDKRAUT:
+    type: "bulk"
+    mode: "local_rnaseq_summarizedexperiment_multi"
+    assay: "counts"
+    rds_keys: ["SCHILDKRAUT_white_rds", "SCHILDKRAUT_black_rds"]
+    origin_labels: ["White", "Black"]
+    origin_field: "race"

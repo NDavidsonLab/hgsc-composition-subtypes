@@ -1,0 +1,133 @@
+---
+title: "Raw files process - single cells"
+author: "Manoel Lixandrao"
+output: github_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, warning = FALSE)
+```
+
+Reference for this pipeline: https://satijalab.org/seurat/articles/pbmc3k_tutorial
+
+# Load library
+```{r, warning=FALSE, message=FALSE}
+library(tidyverse)
+library(Seurat)
+if(!require(SingleR)) install.packages("SingleR")
+if(!require(celldex)) install.packages("celldex")
+```
+
+# Load rawdata
+```{r load rawdata}
+# List file names
+# Change the path for your file as needed
+file_names <- list.files("./0_data/")
+
+# Remove folder|files that will not be used.
+file_names <- grep(".*_data|metadata|.md", file_names, invert = T, value = T)
+
+# Read files and add to a list (list_files)
+# Using the map function from purrr package to read all files at once. Similar to a loop function.
+list_files <- file_names |> 
+  map(\(x) Read10X(data.dir = paste0("./0_data/", x)))
+
+# Add names to the list_files
+names(list_files) <- file_names
+
+# Remove the last 4 digits from" the name files. These digits are unique to each sample.
+file_names_last_digits <- str_extract(file_names, "[:digit:]{4}$")
+
+# Read metadata
+# Names from the metadata. 
+# Important: names are different between meta data files. This will fix this problem.
+metadata <- read_tsv("./0_data/GSE217517_cell_metadata.tsv")
+
+# Find correspondent IDs between dataset
+df_id <- read_csv("./0_data/GSE217517_sample_metadata.csv", col_names = T)
+
+# Merge dataset by samp_id
+metadata_rdy <- metadata |> 
+  left_join(df_id, by = "samp_id")
+```
+
+# Create Seurat object
+```{r create seurat object}
+# Create a list with separate files
+list_seurat <- list_files |> 
+  map(\(x) CreateSeuratObject(counts = x, project = "HSGC", min.cells = 3, min.features = 200))
+
+# Create a list for each sample
+# Adding the gse_id within each list to help merge all files later using bind_rows from tidyverse
+list_cellType <- names(list_seurat) |> 
+  map(\(x) metadata_rdy |> filter(gse_id == x)) |> 
+  # loop to set names for each object in our list
+  set_names(map(names(list_seurat), \(x) x))
+
+# Add cell types to Seurat object
+# We need to use the reference from "list_cellType$Barcode" to add the cell type for the Seurat object
+list_seurat <- list_seurat |> 
+  map2(names(list_cellType), \(x, y) {
+    x[["labels"]] <- list_cellType[[y]][["cellType"]][match(rownames(x@meta.data), list_cellType[[y]]$Barcode)]
+    x
+    }
+)
+
+```
+
+- list_seurat contains all single cell data
+- list_cellType contains the cell type labels
+- **question** Why not all cell types are labelled?
+
+
+# Quality check
+
+- Add mitochondria percentage values for quality control. This is recommended for single cell experiments.
+
+```{r quality check}
+# Add mitochondria percentage values in the dataset.
+list_seurat <- list_seurat |> 
+  map(\(x) {
+    x[["percent.mt"]] <- PercentageFeatureSet(x, pattern = "^MT-")
+    # return the full dataset
+    x
+  })
+
+# Check the output. Variables of interest are stored in @meta.data
+list_seurat[[2]]@meta.data
+```
+
+# Visualize QC metrics
+```{r QC metrics}
+list_seurat |>  
+  map(\(x) VlnPlot(x, features = c("nFeature_RNA", "nCount_RNA", "percent.mt"), ncol = 3))
+```
+
+- There are too many reads. We will clean the data before saving.
+
+# Data cleaning
+```{r data cleaning}
+# Data cleaning
+list_seurat_clean <- list_seurat |> 
+  map(\(x) subset(x, subset = nFeature_RNA > 200 & nFeature_RNA < 2500 & percent.mt < 5))
+```
+
+- We can adjust these parameters as needed.
+
+## QC metrics after cleaning
+```{r QC cleaning}
+
+list_seurat_clean |> 
+  map(\(x) VlnPlot(x, features = c("nFeature_RNA", "nCount_RNA", "percent.mt"), ncol = 3))
+
+```
+
+- We may need to go back here and adjust filters as needed.
+
+# Save file for Insta and BaysePrism pipeline
+```{r export file}
+# Save file to output.
+saveRDS(list_seurat_clean, "./2_outputs/HSGC_single_cell_seurat_processed.rds")
+```
+
+

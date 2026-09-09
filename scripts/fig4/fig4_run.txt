@@ -1,0 +1,52 @@
+# Figure 4: how to run
+
+Everything, in order:
+
+    Rscript scripts/fig4/99_run_Fig4.R \
+      data_local/deconvolution_input \
+      data_local/merged \
+      results/Fig4_PCA_expression \
+      5000 10 10 6 25
+
+Arguments, in order:
+
+    expr_dir        per-cohort expression matrices
+    merged_dir      holds merged_ALL.csv
+    out_dir         where Figure 4 panels and tables are written
+    top_mad_genes   feature set size after intersecting cohorts (5000)
+    n_pcs           components to compute (10)
+    k_lollipop      genes per direction in the Fig. S12 loading panels (10)
+    top_n_dot       pathways per direction in the Fig. S12 dot plots (6)
+    top_n_table     pathways per direction in the exported tables (25)
+
+Run Figure 4 before Figure 5: 01_build_inputs.R in the Figure 5 directory
+reads the feature gene list written here, so the two figures use the same
+5,000 genes.
+
+## Running one step
+
+Each script takes out_dir and reads what was written before it:
+
+    Rscript scripts/fig4/03_fig4B_celltype_heatmap.R results/Fig4_PCA_expression
+
+01_pca.R is the expensive step. Everything after it reads its tables.
+
+## What each step writes
+
+    01  pca_scores.tsv, pca_loadings_with_genes.tsv,
+        pca_variance_explained.tsv, pca_feature_genes_common.tsv
+    02  Fig4A_PCA_PC1_PC2_subtype*        Fig 4A
+    03  Fig4B_*                           Fig 4B
+    04  Fig4_PC_reproducibility_*         Fig 4C
+    05  Fig4D_*                           Fig 4D
+    06  Fig4_projection_*                 Figs 4E and 4F
+    S11 SuppFig11*                        cohort and platform structure
+    S12 SuppFig12*                        loadings and Hallmark GSEA
+
+## Known issue
+
+02_fig4A_pca_subtype.R still writes three things Figure 4 does not use: a
+3x3 grid colored by cell type proportion, an arrows panel superseded by
+step 05, and the cohort and platform panels now drawn by the Fig. S11
+script. Delete those outputs after a run rather than using them, and trim
+the script when there is time. See RESTRUCTURE_fig4.md.

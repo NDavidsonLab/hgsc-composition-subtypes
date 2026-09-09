@@ -1,0 +1,211 @@
+---
+title: "InstraPrism pipeline"
+output: github_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, warning = FALSE, message = FALSE)
+```
+
+# Load library
+- To install BiocManager:
+  - install.packages("devtools")
+  - BiocManager::install("package")
+
+```{r load library}
+# Bioconductor packages
+library(Seurat)
+library(InstaPrism)
+library(scran)
+library(DESeq2)
+library(BayesPrism)
+library(EnhancedVolcano)
+
+# cran packages
+library(tidyverse)
+```
+
+- Additional information from this pipeline can be found here: https://humengying0907.github.io/InstaPrism_tutorial.html
+
+# Load files
+## Single cell
+
+- Additional detail for the processed data: Raw_files_process_for_insta_and_bayse.Rmd
+```{r load files}
+# Load Seurat object. For additional details, refer to "Raw_files_process_for_insta_and_bayse.Rmd"
+singlecell <- readRDS("./2_outputs/HSGC_single_cell_seurat_processed.rds")
+
+# Load sample referenc 
+GSM6720929 <- singlecell[["GSM6720929"]] 
+
+# Load meta data
+meta_data_GSM6720929 <- GSM6720929@meta.data
+```
+
+## Bulkdata
+- For additional details and data processing refer to: Bulk_raw_process.Rmd 
+
+```{r load bulkdata}
+# Load bulk RNAseq data
+bulk_mat <- readRDS("./2_outputs/matrix_bulk.rds")
+```
+
+# Create cell state
+
+- This will be used to create the reference later on. We need to confirm if we need this step.
+
+## GSM6720929
+```{r Create cell state GSM6720929}
+# Create a object with counts from single cell
+expr_mat_GSM6720929 <- GetAssayData(GSM6720929, layer = "counts")
+expr_mat_GSM6720929 <- as.matrix(expr_mat_GSM6720929)
+
+# Meta data. Need to filter out NAs
+meta_data_GSM6720929 <- meta_data_GSM6720929[!is.na(meta_data_GSM6720929$labels), ]
+
+# Cell type labels
+cell_labels_GSM6720929 <- meta_data_GSM6720929$labels
+
+expr_mat_GSM6720929 <- expr_mat_GSM6720929[, rownames(meta_data_GSM6720929)]
+
+# We use this to create the cell labels.
+# I'm not sure if we need this step here - need to understand this step.
+# cell_state_GSM6720929 <- get_subcluster(scExpr = expr_mat_GSM6720929, cell_type_labels = cell_labels_GSM6720929, subcluster_method = "scran", min.subcluster.size = 200)
+
+# Create reference matrix
+## Here you can also use the code above to create the cell status. Neeed to check if we are going to use this.
+reference <- refPrepare(expr_mat_GSM6720929, cell_labels_GSM6720929, cell_labels_GSM6720929)
+
+# Run InstaPrism model
+model_GSM6720929 <- InstaPrism(bulk_Expr = bulk_mat, refPhi_cs = reference)
+```
+
+
+# Obtain deconvolution results
+## GSM6720929
+```{r deconvolution results}
+# Estimated cell type fraction matrix
+estimated_frac_GSM6720929 <- t(model_GSM6720929@Post.ini.ct@theta)
+
+# 3D matrix (sample x gene x cell type)
+Z_GSM6720929 <- get_Z_array(model_GSM6720929)
+
+# Check names and data structure
+dimnames(Z_GSM6720929)
+summary(Z_GSM6720929)
+```
+
+
+# Data wrangling
+- We need to change the data frame from 3D to 2D structure. 
+
+## 3D to 2D structure
+```{r 3D to 2D}
+# Create a list of count matrix (sample x gene) 
+## number of cell types = 13
+counts_matrix_GSM6720929 <- map(1:13, \(x) cbind(Z_GSM6720929[,, x])) |> 
+  set_names(nm = dimnames(Z_GSM6720929)[[3]])
+
+# Transform to data.frame
+counts_GSM6720929 <- counts_matrix_GSM6720929 |> 
+  map(\(x) as.data.frame(x))
+```
+
+
+## Create meta.data frame
+```{r meta.data frame}
+# data.frame meta GSM6720929
+df_meta_GSM6720929 <- counts_GSM6720929 |> 
+  map2(names(counts_GSM6720929), \(x,y) x |> mutate(cell_type = y) |> 
+         rownames_to_column("sample")) |> 
+  bind_rows() |>  
+  dplyr::select(sample, cell_type) |> 
+  mutate(combined = paste(sample, cell_type, sep = "_")) |>
+  dplyr::select(combined, everything()) |> 
+  mutate(names = combined) |>
+  column_to_rownames("names")
+
+# saveRDS(df_meta_GSM6720929, file = "./2_outputs/df_meta_GSM6720929.rds")
+```
+
+# Create count matrix 
+```{r}
+counts_matrix_GSM6720929 <- counts_GSM6720929 |> 
+  map2(names(counts_GSM6720929), \(x,y) x |> mutate(cell_type = y) |> 
+         rownames_to_column("sample")) |> 
+  bind_rows() |> 
+  mutate(combined = paste(sample, cell_type, sep = "_")) |> 
+  dplyr::select(sample, cell_type, combined, everything())
+
+# saveRDS(counts_matrix_GSM6720929, file = "2_outputs/counts_matrix_GSM6720929.rds")
+```
+
+
+
+# Initial plot distribution
+- Plot based on raw data
+- Do we need this here?
+
+```{r plot distribution, eval=F}
+counts_GSM6720929 |> 
+  map2(names(counts_GSM6720929), \(x,y) x |> mutate(cell_type = y) |> 
+         rownames_to_column("sample")) |> 
+  bind_rows() |> 
+  unite(sample, cell_type, col = "combined") |> 
+  pivot_longer(cols = -combined, names_to = "genes", values_to = "expression") |> 
+  ggplot(aes(x = genes, y = expression)) +
+  geom_boxplot() +
+  theme_bw()+
+  labs(x = "Samples", y = "Raw gene expression")
+
+# ggsave("./5_figures/raw_distribution.png", device = "png", dpi = 320)
+```
+
+## Create normalized counts.matrix
+ - Maybe we need to simplify here. It would be nice to use the code from Natalie's github.
+ 
+```{r counts normalized}
+
+counts_normalized_GSM6720929 <- counts_GSM6720929 |> 
+  map2(names(counts_GSM6720929), \(x,y) x |> mutate(cell_type = y) |> 
+         rownames_to_column("sample")) |> 
+  # Move from a list to a combined data.frame
+  bind_rows() |> 
+  unite(combined, c(sample, cell_type)) |> 
+  pivot_longer(cols = -combined, names_to = "genes", values_to = "expression") |> 
+  pivot_wider(id_cols = genes, names_from = combined, values_from = expression) |> 
+  # Find quantile 85% and create new columns to store it
+  mutate(across(.cols = -genes, \(x) quantile(x, 0.85), .names = "q85_{.col}")) |> 
+  # Find the maximum value of quantile 85% (this will be a single value, but it will be stored in a new column - same for every row)
+  (\(data) data |> mutate(max = max(data[,grep("q85_", colnames(data))])))() |> 
+  mutate(across(.cols = starts_with("q85"), \(x) x / max)) |>
+  # Divide original values by (85% quantile values / max)  
+  mutate(across(.cols = starts_with("GSM"), \(x) x / get(paste0("q85_", cur_column())), .names = "norm_{.col}")) |> 
+  rowwise() |>
+  # Create a 25th quantile cutoff
+  mutate(gene_25th = quantile(c_across(starts_with("norm")), probs = 0.25)) |> 
+  ungroup() |> 
+  dplyr::select(genes, gene_25th, starts_with("norm")) |> 
+  filter(gene_25th > 0) |> 
+  dplyr::select(-gene_25th) |> 
+  dplyr::rename_with(\(x) str_remove(x, "norm_"), .cols = everything()) |> 
+  column_to_rownames("genes")
+```
+
+- I compared the results from my filter from the ones here: https://github.com/greenelab/hgsc_rnaseq_cluster/blob/main/analyze_rnaseq/analyze_rnaseq.Rmd.
+  + Results from both filters were the same.
+
+## Normalized graph
+```{r normalized graph}
+graph_GSM6720929 <- counts_normalized_GSM6720929 |>
+  rownames_to_column("genes") |> 
+  reshape2::melt(id.vars = "genes") |>  
+  mutate(cell_type = str_extract(variable, pattern = "(?<=_).*")) |> 
+  ggplot(aes(x = variable, y = log10(value + 1), fill = cell_type)) +
+  geom_boxplot(outlier.shape = NA) +
+  labs(fill = "Cell type")
+
+# ggsave("./5_figures/GSM6720929.png", device = "png", width = 20)  
+```
+
+

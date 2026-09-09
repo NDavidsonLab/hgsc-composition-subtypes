@@ -1,0 +1,51 @@
+# Figure 5: how to run
+
+Everything, in order:
+
+    Rscript scripts/fig5/99_run_Fig5.R \
+      data_local/merged/merged_ALL.csv \
+      data_local/deconvolution_input \
+      results/Fig4_PCA_expression \
+      results/Fig5_prediction \
+      10 \
+      0_data/sce_objects \
+      data/tissuegrant_epidata_07212023.csv \
+      200
+
+Arguments, in order:
+
+    merged_ALL.csv    inferred proportions and subtype probabilities for
+                      all 2,161 tumors
+    expr_dir          per-cohort expression matrices
+    fig4_dir          Figure 4 output, read for the 5,000-gene feature set
+                      so the two figures use the same genes
+    out_dir           where Figure 5 panels and tables are written
+    n_expr_pcs        expression principal components per fold (10)
+    sce_dir           SingleCellExperiment objects, for survival annotation
+    epidata.csv       Schildkraut clinical and outcome data
+    n_perm            permutations for the Fig. S13 null (200)
+
+Figure 4 must have run first: 01_build_inputs.R reads its feature gene
+list rather than selecting its own.
+
+## Running one step
+
+Each script takes out_dir and reads the objects written before it, so a
+single step can be re-run without repeating the ones above:
+
+    Rscript scripts/fig5/04_fig5BCDE_performance.R results/Fig5_prediction
+
+The two expensive steps are 03 (model fits across ten folds) and the
+permutation null inside the S13 script, which caches its result and
+reuses it unless --force_perm is given.
+
+## What each step writes
+
+    01  objects/inputs_exprz_dt.rds
+    02  Fig5A_*                         Fig 5A
+    03  LODO_all_probabilities.tsv, LODO_performance_*.tsv
+    04  Fig5B_*, Fig5C_*, Fig5D_*, Fig5E_*
+    05  survival/Schildkraut_*
+    06  survival/Fig5F_*, survival/Fig5H_*, survival/Fig5_survival_meta_*
+    S13 SuppFig13*                      prediction robustness
+    S14 SuppFig14*                      survival robustness

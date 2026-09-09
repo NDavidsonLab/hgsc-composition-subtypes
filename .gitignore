@@ -1,0 +1,38 @@
+# regenerable outputs
+results/
+**/results/
+**/2_outputs/
+
+# snakemake state, all three pipelines (reference, deconvolution, simulation)
+**/.snakemake/
+
+# inputs and intermediates, tracked by the table in docs/DATA.md rather than by git
+data_local/
+
+# vendored external code, cloned rather than committed
+simulation/buddi/
+
+# working artifacts
+*.log
+screen_log.txt
+Rplots.pdf
+.Rhistory
+.RData
+.Rproj.user/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+tmp_*/
+
+.DS_Store
+.dockerhome/
+
+# installed R library, machine-specific
+.Rlib/
+
+# R temp files
+.RDataTmp*
+**/.RDataTmp*
+
+# vendored external code, cloned rather than committed
+docs/archive/buddi/

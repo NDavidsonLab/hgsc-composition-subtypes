@@ -1,0 +1,80 @@
+# Figure 2: how to run
+
+From the repository root:
+
+    Rscript scripts/fig2/99_run_Fig2.R results/Fig2_designs
+
+Arguments:
+
+    out_dir       directory for the panels, created if absent
+    sim_results   optional; defaults to results/simulation
+
+## What it needs first
+
+The simulation pipeline, which builds all seven designs Figure 2 reads:
+
+    subtypes_titration_all.csv      panels B and C
+    subtypes_specificity_q25.csv    panel D
+    subtypes_specificity_q50.csv
+    subtypes_specificity_q75.csv
+    subtypes_site.csv               panel E
+    subtypes_baseline.csv           panel F
+    subtypes_empirical.csv          panel G
+
+The driver checks for all seven and prints how to build them if any is
+absent.
+
+## The panels
+
+    Fig2A   the design table, drawn by hand
+    Fig2BC  one compartment titrated: the full range with the range
+            primary tumors occupy shaded, and the same restricted to it
+    Fig2D   epithelial donor varied at three fixed compositions
+    Fig2E   anatomical site varied at fixed composition and patient
+    Fig2F   malignant compartments, drawn uniformly
+    Fig2G   malignant compartment, drawn from primary tumor compositions
+
+Control decreases through the figure, which is what the table in panel A
+says: B and C hold everything but one compartment, F and G hold nothing.
+
+B and C come out of one script as a stacked pair, because the second is
+the first restricted to the observed window and drawing them separately
+would let their axes drift apart.
+
+## What it writes
+
+PNG only, at 300 dpi.
+
+    results/Fig2_designs/Fig2BC.png
+    results/Fig2_designs/Fig2D.png
+    results/Fig2_designs/Fig2E.png
+    results/Fig2_designs/Fig2F.png
+    results/Fig2_designs/Fig2G.png
+
+and the numbers behind them:
+
+    Fig2_design_spans.tsv     probability span per design and subtype
+    Fig2E_site_values.tsv     per patient per site
+    Fig2F_stats.tsv           the four regressions, uniform
+    Fig2G_stats.tsv           the four regressions, empirical
+
+The overview panel is for checking the designs against each other, not
+for the figure.
+
+## Related supplementary figures
+
+    plot_SuppFig5_titration_all.R   all nine compartments, anchors, and
+                                    an independent reference
+    plot_SuppFig6_malignant_identity.R  all 23 patients with two or more
+                                    sites, and pool depth
+    plot_SuppFig7_unconstrained_grid.R  all nine compartments under both
+                                    sampling schemes
+
+Each takes the same subtype tables and is run separately.
+
+## Known issue
+
+01_fig2BCD_designs.R also writes a projection panel from the Figure 4
+PCA loadings, saved as Fig2_projection_FIG4E.png. That is Figure 4E, not
+Figure 2. It is produced here because the projection code lives in this
+script; it belongs in scripts/fig4.
