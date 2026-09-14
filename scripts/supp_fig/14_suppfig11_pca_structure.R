@@ -1,11 +1,11 @@
 #!/usr/bin/env Rscript
 # ============================================================
-# Supplementary Figure 11: the leading axes are not cohort or platform
-# structure
+# 14  Supplementary Figure 11: the leading axes are not cohort or
+#     platform structure
 #
-# One idea: Figure 4 reads PC1 to PC3 as compositional axes, which is
-# only worth doing if they are properties of the tumors rather than of
-# how the cohorts were assembled and profiled.
+# Figure 4 reads PC1 to PC3 as compositional axes, which is only worth
+# doing if they are properties of the tumors rather than of how the
+# cohorts were assembled and profiled.
 #
 # Panels:
 #   A  the PCA coloured by cohort
@@ -24,43 +24,45 @@
 # Everything is read from files the Fig. 4 pipeline already writes;
 # nothing is recomputed here.
 #
-# Usage:
-#   F4=results/Fig4_PCA_expression
-#   Rscript plot_SuppFig11_pca_structure.R \
-#     --pca_scores   $F4/pca_scores.tsv \
-#     --pca_variance $F4/pca_variance_explained.tsv \
-#     --repro        $F4/Fig4_PC_reproducibility_values.tsv \
-#     --merged       data_local/merged/merged_ALL.csv \
-#     --out_prefix   results/SuppFig11 \
-#     [--pcx PC1] [--pcy PC2] [--n_pcs 10] \
-#     [--platforms "TCGA (array):Microarray,SCHILDKRAUT:RNA-seq,..."]
+# Inputs (results/Fig4_PCA_expression, from scripts/fig4):
+#   pca_scores.tsv  pca_variance_explained.tsv
+#   Fig4_PC_reproducibility_values.tsv    from 04_fig4C_reproducibility.R
+# and data_local/deconvolution/merged/merged_ALL.csv for each sample's
+# cohort, when the scores file does not carry one.
 #
-# --merged supplies the cohort of each sample when pca_scores.tsv has no
-# cohort column of its own. --platforms names the platform per cohort;
-# without it panel B is skipped.
+# Outputs (results/supp_fig):
+#   SuppFig11A.png  SuppFig11B.png  SuppFig11C.png  SuppFig11D.png
+#   SuppFig11AB_eta2_cohort_platform.tsv  SuppFig11C_variance.tsv
+#   SuppFig11D_matching.tsv
+#
+# Usage (from the repo root):
+#   Rscript scripts/supp_fig/14_suppfig11_pca_structure.R \
+#     [--fig4_dir results/Fig4_PCA_expression] \
+#     [--merged data_local/deconvolution/merged/merged_ALL.csv] \
+#     [--pcx PC1] [--pcy PC2] [--n_pcs 10] \
+#     [--platforms "SCHILDKRAUT:RNA-seq,TCGA (array):Microarray,..."] \
+#     [--out_dir results/supp_fig]
+#
+# --pca_scores, --pca_variance and --repro override the individual files.
+# The platform of each cohort defaults to the assignment in Table S1;
+# --platforms replaces it. A plane other than PC1-PC2 is written with the
+# components in the name (SuppFig11A_PC2_PC3.png), so both can be kept.
+# Seed 302 fixes the order points are drawn in, which decides which
+# cohort sits on top where they overlap.
 # ============================================================
 
 suppressPackageStartupMessages({
-  library(data.table)
-  library(dplyr)
   library(tidyr)
-  library(ggplot2)
-  library(patchwork)
-  library(scales)
   library(grid)
 })
-
-get_script_dir <- function() {
+.here <- local({
   a <- commandArgs(trailingOnly = FALSE)
   hit <- grep("^--file=", a, value = TRUE)
-  if (length(hit) > 0) return(dirname(normalizePath(sub("^--file=", "", hit[1]))))
-  getwd()
-}
-.helpers <- c(file.path(get_script_dir(), "plot_helpers.R"),
-              file.path(dirname(get_script_dir()), "plot_helpers.R"))
-.hit <- .helpers[file.exists(.helpers)]
-if (length(.hit)) source(.hit[1])
+  if (length(hit)) dirname(normalizePath(sub("^--file=", "", hit[1]))) else getwd()
+})
+source(file.path(.here, "00_helpers.R"))
 
+# Figure 4's furniture, darker than the other supplementary figures
 INK  <- "grey10"
 RULE <- "grey15"
 
@@ -87,25 +89,33 @@ display_cohort <- function(x) {
 }
 bare_id <- function(x) toupper(sub("^Sample[_-]?", "", trimws(as.character(x))))
 
-args <- commandArgs(trailingOnly = TRUE)
-opt <- function(n, d = NULL) {
-  i <- which(args == paste0("--", n))
-  if (length(i) && i[1] + 1 <= length(args)) args[i[1] + 1] else d
-}
-scores_in  <- opt("pca_scores")
-var_in     <- opt("pca_variance", NULL)
-repro_in   <- opt("repro", NULL)
-merged_in  <- opt("merged", NULL)
+# platform per cohort, as stated in Table S1, so the table and this
+# figure cannot disagree
+PLATFORMS_DEFAULT <- paste(
+  "SCHILDKRAUT:RNA-seq", "TCGA (RNA-seq):RNA-seq", "GSE240929:RNA-seq",
+  "TCGA (array):Microarray", "GSE140082:Microarray", "GSE26712:Microarray",
+  "GSE9891:Microarray", "E.MTAB.386:Microarray", "E_MTAB_386:Microarray",
+  "PMID17290060:Microarray", "GSE18520:Microarray", sep = ",")
+
+fig4_dir   <- opt("fig4_dir", "results/Fig4_PCA_expression")
+scores_in  <- opt("pca_scores", file.path(fig4_dir, "pca_scores.tsv"))
+var_in     <- opt("pca_variance", file.path(fig4_dir, "pca_variance_explained.tsv"))
+repro_in   <- opt("repro", file.path(fig4_dir, "Fig4_PC_reproducibility_values.tsv"))
+merged_in  <- opt("merged", PATHS$merged_all)
 cohort_col <- opt("cohort_col", "dataset")
-plat_in    <- opt("platforms", NULL)
+plat_in    <- opt("platforms", PLATFORMS_DEFAULT)
 pcx        <- opt("pcx", "PC1")
 pcy        <- opt("pcy", "PC2")
 n_pcs      <- as.integer(opt("n_pcs", 10))
-out_prefix <- opt("out_prefix", "SuppFig11")
+out_dir    <- opt("out_dir", PATHS$out_dir)
 
-if (is.null(scores_in)) stop("--pca_scores is required")
-if (!file.exists(scores_in)) stop("Not found: ", scores_in)
-dir.create(dirname(out_prefix), recursive = TRUE, showWarnings = FALSE)
+need_file(scores_in, "scripts/fig4/01_pca.R")
+if (!file.exists(repro_in))
+  message("[REPRO] ", repro_in, " not found; panel D skipped. It is written by ",
+          "scripts/fig4/04_fig4C_reproducibility.R.")
+
+# the scatter panels are named for their plane when it is not PC1-PC2
+plane <- if (pcx == "PC1" && pcy == "PC2") "" else paste0("_", pcx, "_", pcy)
 
 base_theme <- function(base = 26) {
   theme_classic(base_size = base) +
@@ -128,16 +138,6 @@ base_theme <- function(base = 26) {
       legend.key = element_blank(),
       legend.text = element_text(size = base * 0.85, colour = INK)
     )
-}
-
-save_all <- function(p, base, w, h) {
-  ggsave(paste0(base, ".pdf"),  p, width = w, height = h,
-         units = "in", useDingbats = FALSE)
-  ggsave(paste0(base, ".png"),  p, width = w, height = h,
-         units = "in", dpi = 300)
-  ggsave(paste0(base, ".tiff"), p, width = w, height = h,
-         units = "in", dpi = 600, compression = "lzw")
-  message("[SAVE] ", base, ".pdf / .png / .tiff")
 }
 
 # ------------------------------------------------------------
@@ -249,7 +249,7 @@ if (any(is.finite(eta_tab$platform)))
   cat(sprintf("  and platform for at most %.1f%%\n",
               100 * max(eta_tab$platform, na.rm = TRUE)))
 cat("\n")
-fwrite(eta_tab, paste0(out_prefix, "_eta2_cohort_platform.tsv"), sep = "\t")
+save_tsv(eta_tab, "SuppFig11AB_eta2_cohort_platform", out_dir)
 
 # ------------------------------------------------------------
 # A and B: the PCA coloured by cohort, then by platform
@@ -283,7 +283,7 @@ pca_theme <- function() {
     )
 }
 
-set.seed(1)
+set.seed(SEED)
 sc_plot <- sc[sample(nrow(sc)), ]
 
 pca_panel <- function(colour_col, legend_title, cols = NULL) {
@@ -302,7 +302,7 @@ pB <- if ("platform" %in% names(sc)) {
   pca_panel("platform", "Platform", PLATFORM_COLS)
 } else NULL
 if (is.null(pB))
-  message("[PLATFORM] no --platforms given; panel B skipped")
+  message("[PLATFORM] no platform assignment; panel B skipped")
 
 # ------------------------------------------------------------
 # C: variance explained
@@ -315,7 +315,7 @@ if (!is.null(vex)) {
   cat("\n=== VARIANCE EXPLAINED ===\n")
   print(as.data.frame(sd %>% transmute(pc, percent = round(pct, 2))),
         row.names = FALSE)
-  fwrite(sd, paste0(out_prefix, "C_variance.tsv"), sep = "\t")
+  save_tsv(sd, "SuppFig11C_variance", out_dir)
 
   # drawn with the components running down the y axis so the panel is the
   # same shape as one strip of D and the two can sit in a single row
@@ -364,7 +364,7 @@ if (!is.null(repro_in) && file.exists(repro_in)) {
   cat(sprintf("\n  %d of %d cohort-component pairs matched a different ",
               sum(rp$reordered), nrow(rp)))
   cat("within-cohort component\n\n")
-  fwrite(rp, paste0(out_prefix, "D_matching.tsv"), sep = "\t")
+  save_tsv(rp, "SuppFig11D_matching", out_dir)
 
   seg <- rp %>% filter(gain > 1e-6)
   lab <- rp %>% filter(reordered)
@@ -393,8 +393,7 @@ if (!is.null(repro_in) && file.exists(repro_in)) {
 
 cat(sprintf("\n[AXES] %s, %s\n\n", var_lab(pcx), var_lab(pcy)))
 
-save_all(pA, paste0(out_prefix, "A_by_cohort"), 10.5, 10.5)
-if (!is.null(pB)) save_all(pB, paste0(out_prefix, "B_by_platform"), 9.5, 10.5)
-if (!is.null(pC)) save_all(pC, paste0(out_prefix, "C_variance"),     5.5, 7.5)
-if (!is.null(pD)) save_all(pD, paste0(out_prefix, "D_reproducibility"),
-                           15.0, 7.5)
+save_png(pA, paste0("SuppFig11A", plane), 10.5, 10.5, out_dir)
+if (!is.null(pB)) save_png(pB, paste0("SuppFig11B", plane), 9.5, 10.5, out_dir)
+if (!is.null(pC)) save_png(pC, "SuppFig11C",  5.5, 7.5, out_dir)
+if (!is.null(pD)) save_png(pD, "SuppFig11D", 15.0, 7.5, out_dir)

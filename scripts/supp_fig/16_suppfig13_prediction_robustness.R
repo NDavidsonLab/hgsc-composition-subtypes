@@ -1,12 +1,12 @@
 #!/usr/bin/env Rscript
 # ============================================================
-# Supplementary Figure 13: the prediction result is not an artifact of
-# the feature set, the model class, or chance
+# 16  Supplementary Figure 13: the prediction result is not an artifact of
+#     the feature set, the model class, or chance
 #
-# One idea: Figure 5A to 5C report a composition-only multinomial model.
-# This shows what happens when the features change, when the model class
-# changes, and when the labels are destroyed, so the reported performance
-# has something to be compared against.
+# Figure 5 reports a composition-only multinomial model. This shows what
+# happens when the features change, when the model class changes, and
+# when the labels are destroyed, so the reported performance has
+# something to be compared against.
 #
 # Panels:
 #   A  leave-one-dataset-out AUC per subtype for three feature sets:
@@ -28,74 +28,78 @@
 #      multinomial model is fitted on those components, so the three
 #      arms differ only in which genes were available. The marker list
 #      is Supplementary Table 4 of the single-cell reference and is
-#      defined below rather than in a separate script.
+#      defined below.
 #
-# Every AUC in every panel is computed here by one function, one versus
-# rest per subtype within each held-out cohort, so the panels are
-# directly comparable. The function is roc_from_scores from
-# scripts/fig5/00_helpers.R.
+# Every AUC in every panel is computed by one function, one versus rest
+# per subtype within each held-out cohort, so the panels are directly
+# comparable. The function is roc_from_scores from scripts/fig5/00_helpers.R,
+# loaded into its own environment so it cannot collide with the helpers
+# of this directory.
 #
-# Usage:
-#   Rscript plot_SuppFig13_prediction_robustness.R \
-#     --fig5_dir   results/Fig5_prediction \
-#     --out_prefix results/SuppFig13 \
-#     [--n_perm 200] [--seed 1] [--force_perm]
+# Inputs (results/Fig5_prediction, from scripts/fig5):
+#   LODO_all_probabilities.tsv          panels A and B
+#   objects/inputs_exprz_dt.rds         panels C and D, which refit
 #
-# --n_perm sets the number of permutations for panel C. Panels C and D
-# are both cached beside the outputs and reused unless --force_perm or
-# --force_genesets is given, since each refits the model many times.
+# Outputs (results/supp_fig):
+#   SuppFig13A.png  SuppFig13B.png  SuppFig13C.png  SuppFig13D.png
+#   SuppFig13AB_AUC_by_fold.tsv
+#   SuppFig13C_permutation_null_seed<seed>_n<n_perm>.tsv   cache
+#   SuppFig13D_AUC_gene_sets_seed<seed>.tsv                cache
+#   SuppFig13D_marker_genes_used.tsv
+#
+# Usage (from the repo root):
+#   Rscript scripts/supp_fig/16_suppfig13_prediction_robustness.R \
+#     [--fig5_dir results/Fig5_prediction] [--n_perm 200] \
+#     [--n_geneset_pcs 10] [--force_perm] [--force_genesets] \
+#     [--out_dir results/supp_fig]
+#
+# C and D refit the model many times, so each is cached and reused on the
+# next run. The seed and permutation count are in the cache names, and a
+# cache older than objects/inputs_exprz_dt.rds is ignored, so changing
+# either setting or rerunning Fig. 5 computes afresh rather than reusing
+# a stale null. --force_perm and --force_genesets recompute regardless.
 # ============================================================
 
 suppressPackageStartupMessages({
-  library(data.table)
-  library(dplyr)
   library(tidyr)
-  library(ggplot2)
-  library(patchwork)
-  library(scales)
   library(grid)
   library(nnet)
   library(irlba)
 })
-
-get_script_dir <- function() {
+.here <- local({
   a <- commandArgs(trailingOnly = FALSE)
   hit <- grep("^--file=", a, value = TRUE)
-  if (length(hit) > 0) return(dirname(normalizePath(sub("^--file=", "", hit[1]))))
-  getwd()
-}
-sdir <- get_script_dir()
-for (h in c(file.path(sdir, "plot_helpers.R"),
-            file.path(dirname(sdir), "plot_helpers.R"))) {
-  if (file.exists(h)) { source(h); break }
-}
-for (h in c(file.path(dirname(sdir), "fig5", "00_helpers.R"),
-            file.path(sdir, "00_helpers.R"))) {
-  if (file.exists(h)) { source(h); break }
-}
-if (!exists("roc_from_scores"))
-  stop("00_helpers.R not found; roc_from_scores is needed for the AUCs.")
+  if (length(hit)) dirname(normalizePath(sub("^--file=", "", hit[1]))) else getwd()
+})
+source(file.path(.here, "00_helpers.R"))
 
-INK <- "black"
+# roc_from_scores, from the Figure 5 helpers, taken into its own
+# environment: that file shares a name with this directory's helpers and
+# may define functions of the same names
+.fig5_helpers <- file.path(dirname(.here), "fig5", "00_helpers.R")
+need_file(.fig5_helpers, "the Figure 5 scripts (scripts/fig5)")
+.fig5_env <- new.env()
+sys.source(.fig5_helpers, envir = .fig5_env)
+if (!exists("roc_from_scores", envir = .fig5_env, inherits = FALSE))
+  stop(.fig5_helpers, " does not define roc_from_scores")
+roc_from_scores <- get("roc_from_scores", envir = .fig5_env)
+
+INK  <- "black"
 RULE <- "grey15"
 
-args <- commandArgs(trailingOnly = TRUE)
-opt <- function(n, d = NULL) {
-  i <- which(args == paste0("--", n))
-  if (length(i) && i[1] + 1 <= length(args)) args[i[1] + 1] else d
-}
-has_flag <- function(n) any(args == paste0("--", n))
+has_flag <- function(n) any(commandArgs(trailingOnly = TRUE) == paste0("--", n))
 
 fig5_dir   <- opt("fig5_dir", "results/Fig5_prediction")
-out_prefix <- opt("out_prefix", "results/SuppFig13")
+out_dir    <- opt("out_dir", PATHS$out_dir)
 n_perm     <- as.integer(opt("n_perm", 200))
-seed       <- as.integer(opt("seed", 1))
+seed       <- SEED
 force_perm <- has_flag("force_perm")
 force_gs   <- has_flag("force_genesets")
 n_gs_pcs   <- as.integer(opt("n_geneset_pcs", 10))
 
-if (!dir.exists(fig5_dir)) stop("Not found: ", fig5_dir)
-dir.create(dirname(out_prefix), recursive = TRUE, showWarnings = FALSE)
+if (!dir.exists(fig5_dir)) stop("Not found: ", fig5_dir,
+                                 "\n  It is built by scripts/fig5.", call. = FALSE)
+dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
 
 # th_dot, copied from 05_fig5B_roc_meanSD_and_SuppTableS8.R so these
 # panels and Fig. 5B are the same object at the same scale
@@ -126,15 +130,6 @@ th_legend <- theme(legend.position = "top",
 SHAPES2 <- c(21, 24)
 SHAPES3 <- c(21, 24, 22)
 
-save_all <- function(p, base, w, h) {
-  ggsave(paste0(base, ".pdf"),  p, width = w, height = h,
-         units = "in", useDingbats = FALSE)
-  ggsave(paste0(base, ".png"),  p, width = w, height = h,
-         units = "in", dpi = 300)
-  ggsave(paste0(base, ".tiff"), p, width = w, height = h,
-         units = "in", dpi = 600, compression = "lzw")
-  message("[SAVE] ", base, ".pdf / .png / .tiff")
-}
 
 # ------------------------------------------------------------
 # One AUC definition for every panel
@@ -169,7 +164,13 @@ auc_by_fold <- function(prob_dt, classes, group_cols) {
 # Load the leave-one-dataset-out probabilities
 # ------------------------------------------------------------
 prob_file <- file.path(fig5_dir, "LODO_all_probabilities.tsv")
-if (!file.exists(prob_file)) stop("Not found: ", prob_file)
+if (!file.exists(prob_file)) {
+  alt <- list.files(fig5_dir, pattern = "LODO.*probabilit.*\\.tsv$", full.names = TRUE)
+  if (!length(alt)) stop("Not found: ", prob_file, "\n  It is written by scripts/fig5.",
+                         call. = FALSE)
+  prob_file <- alt[1]
+  message("[LOAD] using ", prob_file)
+}
 prob <- fread(prob_file)
 
 ycol <- intersect(c("y_true", "subtype_simple", "subtype", "truth"),
@@ -221,7 +222,7 @@ if (!nrow(auc_all)) stop("No AUCs could be computed from ", prob_file)
 auc_all[, `:=`(feature_set = pretty_model(model),
                algorithm_lab = pretty_alg(algorithm),
                subtype = factor(subtype, levels = classes))]
-fwrite(auc_all, paste0(out_prefix, "_AUC_by_fold.tsv"), sep = "\t")
+save_tsv(auc_all, "SuppFig13AB_AUC_by_fold", out_dir)
 
 # ------------------------------------------------------------
 # One builder for the three arm-comparison panels
@@ -304,10 +305,16 @@ print(as.data.frame(b_out$summary[order(-subtype, arm)][
 # same leave-one-dataset-out scheme, which is what makes the null
 # comparable to the observed value rather than to chance in the abstract.
 # ------------------------------------------------------------
-perm_file <- paste0(out_prefix, "_permutation_null.tsv")
+perm_file <- file.path(out_dir, sprintf("SuppFig13C_permutation_null_seed%d_n%d.tsv",
+                                        seed, n_perm))
+# a cache is reused only if it is newer than the table the refits read,
+# so rerunning Fig. 5 invalidates it
+refit_obj <- file.path(fig5_dir, "objects", "inputs_exprz_dt.rds")
+cache_ok <- function(f) file.exists(f) &&
+  (!file.exists(refit_obj) || file.mtime(f) > file.mtime(refit_obj))
 perm_dt <- NULL
 
-if (file.exists(perm_file) && !force_perm) {
+if (cache_ok(perm_file) && !force_perm) {
   perm_dt <- fread(perm_file)
   message("[PERM] reusing ", perm_file, " (", uniqueN(perm_dt$perm),
           " permutations); pass --force_perm to recompute")
@@ -409,7 +416,7 @@ if (!is.null(perm_dt) && nrow(perm_dt)) {
                linewidth = 1.1) +
     geom_point(data = perm_mean, aes(AUC, subtype), colour = "grey70",
                size = 3.0, alpha = 0.5,
-               position = position_jitter(height = 0.16, width = 0, seed = 1)) +
+               position = position_jitter(height = 0.16, width = 0, seed = SEED)) +
     geom_point(aes(fill = subtype), shape = 21, size = 8.0, colour = INK,
                stroke = 1.1) +
     scale_fill_manual(values = subtype_colors, guide = "none") +
@@ -466,7 +473,7 @@ MARKER_GENES_PUBLISHED <- MARKER_GENES_PUBLISHED[nzchar(MARKER_GENES_PUBLISHED)]
 # PCA fitted on the training samples only and projected onto the held-out
 # cohort, so no held-out expression contributes to the basis
 fit_project_pca_subset <- function(expr_z, genes_use, train_keys, test_keys,
-                                   n_pcs = 10, seed = 1L) {
+                                   n_pcs = 10, seed = SEED) {
   genes_use <- intersect(genes_use, rownames(expr_z))
   if (length(genes_use) < 2) return(NULL)
   Xtr <- t(expr_z[genes_use, train_keys, drop = FALSE])
@@ -483,10 +490,10 @@ fit_project_pca_subset <- function(expr_z, genes_use, train_keys, test_keys,
   list(train_pcs = tr, test_pcs = te, pc_names = pcn)
 }
 
-gs_file <- paste0(out_prefix, "_AUC_gene_sets.tsv")
+gs_file <- file.path(out_dir, sprintf("SuppFig13D_AUC_gene_sets_seed%d.tsv", seed))
 gs_auc <- NULL
 
-if (file.exists(gs_file) && !force_gs) {
+if (cache_ok(gs_file) && !force_gs) {
   gs_auc <- fread(gs_file)
   message("[GENESET] reusing ", gs_file,
           "; pass --force_genesets to recompute")
@@ -508,8 +515,7 @@ if (file.exists(gs_file) && !force_gs) {
             " published markers present (",
             length(setdiff(MARKER_GENES_PUBLISHED, all_genes)),
             " not found); ", length(nonmarkers), " non-markers")
-    fwrite(data.table(gene = markers),
-           paste0(out_prefix, "_marker_genes_used.tsv"), sep = "\t")
+    save_tsv(data.table(gene = markers), "SuppFig13D_marker_genes_used", out_dir)
 
     gene_sets <- list("All genes" = all_genes,
                       "Marker genes" = markers,
@@ -573,7 +579,7 @@ if (!is.null(gs_auc) && nrow(gs_auc)) {
         sd = round(sd, 3))]), row.names = FALSE)
 }
 
-save_all(pA, paste0(out_prefix, "A_feature_sets"), 5.4, 4.8)
-save_all(pB, paste0(out_prefix, "B_model_class"),   5.4, 4.8)
-if (!is.null(pC)) save_all(pC, paste0(out_prefix, "C_permutation"), 5.4, 4.2)
-if (!is.null(pD)) save_all(pD, paste0(out_prefix, "D_gene_sets"),   5.4, 4.8)
+save_png(pA, "SuppFig13A", 5.4, 4.8, out_dir)
+save_png(pB, "SuppFig13B", 5.4, 4.8, out_dir)
+if (!is.null(pC)) save_png(pC, "SuppFig13C", 5.4, 4.2, out_dir)
+if (!is.null(pD)) save_png(pD, "SuppFig13D", 5.4, 4.8, out_dir)

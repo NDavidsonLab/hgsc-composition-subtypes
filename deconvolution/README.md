@@ -50,8 +50,8 @@ accession phs002262.v3.p1, and cannot be redistributed. Request it, then
 point `nonpublic_paths` in `config.yml` at your copy:
 
     nonpublic_paths:
-      SCHILDKRAUT_white_rds: "../data_local/deconvolution/Schildkraut/rna_seq_salmon_gene_quant_full_annotated.RDS"
-      SCHILDKRAUT_black_rds: "../data_local/deconvolution/Schildkraut/rna_seq_full_salmon_gene_quant_full_annotated.RDS"
+        SCHILDKRAUT_white_rds: "/data/Schildkraut/rna_seq_salmon_gene_quant_full_annotated.RDS"
+        SCHILDKRAUT_black_rds: "/data/Schildkraut/rna_seq_full_salmon_gene_quant_full_annotated.RDS"
 
 Without those files the pipeline drops Schildkraut and reports which
 cohorts it is running, rather than failing. That is what someone cloning

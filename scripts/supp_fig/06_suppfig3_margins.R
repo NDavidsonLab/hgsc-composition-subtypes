@@ -1,72 +1,57 @@
 #!/usr/bin/env Rscript
 # ============================================================
-# Supplementary Figure 3: what the epithelial-only build does to
-# classifier confidence
+# 06  Supplementary Figure 3: what the epithelial-only build does to
+#     classifier confidence
 #
-# One idea: consensusOV was trained on bulk tumours, all of which contain
-# stroma and immune cells. A profile built from epithelial cells alone is
-# outside that domain, and this figure asks whether the calls it returns
-# should be read as subtype assignments at all.
+# consensusOV was trained on bulk tumours, all of which contain stroma and
+# immune cells. A profile built from epithelial cells alone is outside
+# that domain, and this figure asks whether the calls it returns should be
+# read as subtype assignments at all.
 #
 # Panels:
-#   A  call margin per patient, whole tumour against epithelial only,
-#      identity line. Points below the line lost confidence when the
+#   A  call margin per patient, whole tumour against epithelial only, with
+#      the identity line. Points below the line lost confidence when the
 #      other cells were removed.
 #   B  margin distribution in each build, split by the call made, so a
 #      collapse concentrated in one subtype is visible
 #
-# The distribution of epithelial-only calls is not shown: it is the
-# marginal of Fig. 1C's bottom row and can be counted there.
+# The call and margin are computed per patient from the probabilities
+# averaged over that patient's replicate mixtures, not averaged from the
+# per-mixture call and margin the subtype tables also carry. A patient's
+# call is the subtype of its mean profile.
 #
-# Usage:
-#   Rscript plot_SuppFig3_margins.R \
-#     --native_merged     results/BuDDI_ConsensusOV_merged_native.csv \
-#     --native_meta       2_outputs/native/metadata_df.csv \
-#     --epithelial_merged results/BuDDI_ConsensusOV_merged_epithelial.csv \
-#     --epithelial_meta   2_outputs/epithelial/metadata_df.csv \
-#     --out_prefix        results/SuppFig3
+# Inputs:
+#   results/simulation/subtypes_native.csv
+#   results/simulation/subtypes_epithelial.csv
+#
+# Outputs (results/supp_fig):
+#   SuppFig3A.png  SuppFig3B.png
+#   SuppFig3A_paired_calls.tsv  SuppFig3B_margins.tsv
+#
+# Usage (from the repo root):
+#   Rscript scripts/supp_fig/06_suppfig3_margins.R \
+#     [--native results/simulation/subtypes_native.csv] \
+#     [--epithelial results/simulation/subtypes_epithelial.csv] \
+#     [--out_dir results/supp_fig]
+#
+# Seed 302 fixes the horizontal jitter in panel B.
 # ============================================================
 
 suppressPackageStartupMessages({
-  library(data.table)
-  library(dplyr)
   library(tidyr)
-  library(ggplot2)
   library(patchwork)
-  library(scales)
   library(grid)
 })
-
-get_script_dir <- function() {
+.here <- local({
   a <- commandArgs(trailingOnly = FALSE)
   hit <- grep("^--file=", a, value = TRUE)
-  if (length(hit) > 0) return(dirname(normalizePath(sub("^--file=", "", hit[1]))))
-  getwd()
-}
-.helpers <- c(file.path(get_script_dir(), "plot_helpers.R"),
-              file.path(dirname(get_script_dir()), "plot_helpers.R"))
-.hit <- .helpers[file.exists(.helpers)]
-if (!length(.hit))
-  stop("plot_helpers.R not found in ",
-       paste(unique(dirname(.helpers)), collapse = " or "))
-source(.hit[1])
+  if (length(hit)) dirname(normalizePath(sub("^--file=", "", hit[1]))) else getwd()
+})
+source(file.path(.here, "00_helpers.R"))
 
-INK <- "grey20"
-
-args <- commandArgs(trailingOnly = TRUE)
-opt <- function(n, d = NULL) {
-  i <- which(args == paste0("--", n))
-  if (length(i) && i[1] + 1 <= length(args)) args[i[1] + 1] else d
-}
-nat_merged <- opt("native_merged")
-nat_meta   <- opt("native_meta")
-epi_merged <- opt("epithelial_merged")
-epi_meta   <- opt("epithelial_meta")
-out_prefix <- opt("out_prefix", "SuppFig3")
-
-if (is.null(nat_merged) || is.null(epi_merged))
-  stop("--native_merged and --epithelial_merged are required")
-dir.create(dirname(out_prefix), recursive = TRUE, showWarnings = FALSE)
+native_f <- opt("native", subtypes_path("native"))
+epi_f    <- opt("epithelial", subtypes_path("epithelial"))
+out_dir  <- opt("out_dir", PATHS$out_dir)
 
 base_theme <- function(base = 38) {
   theme_classic(base_size = base) +
@@ -88,37 +73,16 @@ base_theme <- function(base = 38) {
     )
 }
 
-save_all <- function(p, base, w, h) {
-  ggsave(paste0(base, ".pdf"),  p, width = w, height = h,
-         units = "in", useDingbats = FALSE)
-  ggsave(paste0(base, ".png"),  p, width = w, height = h,
-         units = "in", dpi = 300)
-  ggsave(paste0(base, ".tiff"), p, width = w, height = h,
-         units = "in", dpi = 600, compression = "lzw")
-  message("[SAVE] ", base, ".pdf / .png / .tiff")
-}
-
-load_design <- function(merged_path, meta_path, label) {
-  for (f in c(merged_path, meta_path)) if (!file.exists(f)) stop("Not found: ", f)
-  m  <- as.data.frame(fread(merged_path))
-  md <- as.data.frame(fread(meta_path)); md$id <- seq_len(nrow(md))
-  if (length(unique(m$id)) != nrow(md))
-    stop(label, ": ", length(unique(m$id)), " pseudobulks but ", nrow(md),
-         " metadata rows; the positional join is not safe.")
-  message("[", label, "] ", length(unique(m$id)), " pseudobulks")
-  m %>%
-    mutate(values_ov = suppressWarnings(as.numeric(values_ov))) %>%
-    filter(is.finite(values_ov)) %>%
-    left_join(md, by = "id") %>%
-    apply_hgsc_factors(subtype_col = "subtype", celltype_col = "cell_type") %>%
-    filter(!is.na(subtype)) %>%
+per_patient <- function(path, label) {
+  load_subtypes(path, label,
+                need = c("id", "cell_type", "subtype", "values_ov", "donor")) %>%
     distinct(id, subtype, .keep_all = TRUE) %>%
     group_by(donor, subtype) %>%
     summarise(prob = mean(values_ov), .groups = "drop")
 }
 
-nat <- load_design(nat_merged, nat_meta, "native")
-epi <- load_design(epi_merged, epi_meta, "epithelial")
+nat <- per_patient(native_f, "native")
+epi <- per_patient(epi_f, "epithelial")
 
 call_of <- function(d, tag) {
   d %>% group_by(donor) %>%
@@ -135,6 +99,8 @@ paired <- inner_join(nc, ec, by = "donor") %>%
   mutate(switched = native_call != epi_call,
          native_call = factor(native_call, levels = subtype_levels),
          epi_call    = factor(epi_call,    levels = subtype_levels))
+message("[PAIR] ", nrow(paired), " patients in both builds; ",
+        sum(paired$switched), " change call")
 
 cat("\n=== CALL MARGIN IN EACH BUILD ===\n")
 print(summary(paired[, c("native_margin", "epi_margin")]))
@@ -143,7 +109,7 @@ cat(sprintf("\n  median whole tumor %.3f, median epithelial only %.3f\n",
 w <- suppressWarnings(wilcox.test(paired$epi_margin, paired$native_margin,
                                   paired = TRUE))
 cat(sprintf("  paired Wilcoxon on the change in margin, p = %.3g\n\n", w$p.value))
-fwrite(paired, paste0(out_prefix, "_paired_calls.tsv"), sep = "\t")
+save_tsv(paired, "SuppFig3A_paired_calls", out_dir)
 
 # ------------------------------------------------------------
 # A: margin, whole tumour against epithelial only
@@ -186,10 +152,10 @@ med <- mg %>% group_by(build, call) %>%
 cat("=== MARGIN BY CALL ===\n")
 print(as.data.frame(med %>% transmute(build, call, n, median = round(m, 3))),
       row.names = FALSE)
-fwrite(mg, paste0(out_prefix, "_margins.tsv"), sep = "\t")
+save_tsv(mg, "SuppFig3B_margins", out_dir)
 
 pB <- ggplot(mg, aes(call, margin, fill = call)) +
-  geom_point(position = position_jitter(width = 0.16, height = 0),
+  geom_point(position = position_jitter(width = 0.16, height = 0, seed = SEED),
              shape = 21, colour = "black", stroke = 0.7,
              size = 8.5, alpha = 0.85) +
   geom_crossbar(data = med, inherit.aes = FALSE,
@@ -203,8 +169,5 @@ pB <- ggplot(mg, aes(call, margin, fill = call)) +
   base_theme() +
   labs(title = NULL)
 
-save_all(pA, paste0(out_prefix, "A_margin_scatter"), 12.0, 10.0)
-save_all(pB, paste0(out_prefix, "B_margin_by_call"), 18.0,  9.5)
-
-g <- pA | pB
-save_all(g, paste0(out_prefix, "_assembled"), 28.0, 10.0)
+save_png(pA, "SuppFig3A", 12.0, 10.0, out_dir)
+save_png(pB, "SuppFig3B", 18.0,  9.5, out_dir)

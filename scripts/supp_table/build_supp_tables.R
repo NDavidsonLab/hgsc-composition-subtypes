@@ -41,8 +41,8 @@
 # Usage:
 #   Rscript build_supp_tables.R \
 #     [--results results] [--surv results/Fig5_prediction/survival] \
-#     [--merged data_local/merged/merged_ALL.csv] \
-#     [--designs /work/Fig2_BuDDI_simulation/snakemake/2_outputs] \
+#     [--merged data_local/deconvolution/merged/merged_ALL.csv] \
+#     [--designs data_local/simulation] \
 #     [--out results/supp_tables]
 # ============================================================
 
@@ -57,9 +57,8 @@ opt <- function(n, d) {
 }
 res_dir  <- opt("results", "results")
 surv_dir <- opt("surv", "results/Fig5_prediction/survival")
-merged_f <- opt("merged", "data_local/merged/merged_ALL.csv")
-design_d <- opt("designs",
-                "/work/Fig2_BuDDI_simulation/snakemake/2_outputs")
+merged_f <- opt("merged", "data_local/deconvolution/merged/merged_ALL.csv")
+design_d <- opt("designs", "data_local/simulation")
 out_dir  <- opt("out", "results/supp_tables")
 data_dir <- file.path(out_dir, "supporting_data")
 
@@ -188,7 +187,7 @@ design_rows <- list()
 DESIGNS <- c("native" = "Whole tumor (Fig. 1)",
              "epithelial" = "Epithelial cells only (Fig. 1)",
              "titration_all" = "Titration (Fig. 2B, 2C)",
-             "specificity" = "Donor identity (Fig. 2D)",
+             "specificity_q50" = "Donor identity (Fig. 2D)",
              "site" = "Anatomical site (Fig. 2E)",
              "empirical" = "Empirical composition (Fig. 2G)",
              "baseline" = "Uniform composition (Fig. 2F)")
@@ -234,9 +233,9 @@ assoc <- function(d, label) {
 s1 <- rbindlist(list(
   assoc(rd(file.path(res_dir, "SuppFig2_stats.tsv"),
            "associations, reconstituted"), "Reconstituted single-cell tumors"),
-  assoc(rd(file.path(res_dir, "SuppFig9A_all_stats.tsv"),
+  assoc(rd(file.path(res_dir, "SuppFig9A_stats.tsv"),
            "associations, primary pooled"), "Primary tumors, all cohorts"),
-  assoc(rd(file.path(res_dir, "SuppFig9B_cohort_stats.tsv"),
+  assoc(rd(file.path(res_dir, "SuppFig9B_stats.tsv"),
            "associations, Schildkraut"), "Schildkraut"),
   assoc(rd(file.path(res_dir, "SuppFig10_stats.tsv"),
            "associations, expanded reference"),
@@ -252,10 +251,12 @@ if (nrow(s1)) {
 # ------------------------------------------------------------
 # S4 - crossovers, position and stability in one table
 # ------------------------------------------------------------
-cx <- rd(file.path(res_dir, "SuppFig5_crossovers.tsv"), "crossover positions")
-sp <- rd(file.path(res_dir, "SuppFig5_anchor_spread.tsv"), "crossover spread")
+cx <- rd(file.path(res_dir, "SuppFig5A_crossovers.tsv"), "crossover positions")
+# the anchor spread is no longer written; S4 reports position only
+sp <- NULL
 if (!is.null(cx)) {
   setnames(cx, "x", "crossover", skip_absent = TRUE)
+  setnames(cx, "cell_type", "compartment", skip_absent = TRUE)
   if (!("switch" %in% names(cx)) && all(c("from", "to") %in% names(cx)))
     cx[, switch := paste(from, "->", to)]
   keep <- intersect(c("compartment", "switch", "crossover", "observed_max",
@@ -275,7 +276,7 @@ if (!is.null(cx)) {
   }
   s2 <- rnd(s2, grep("crossover|observed_max|across_runs", names(s2),
                      value = TRUE))
-  write_table(s2, "4", "Crossover positions and their stability")
+  write_table(s2, "4", "Crossover positions")
 }
 
 # ------------------------------------------------------------
@@ -299,8 +300,8 @@ if (!is.null(s3)) {
 # looks up is the mean and its spread, so the summary is the table and
 # the folds are kept as supporting data.
 # ------------------------------------------------------------
-auc <- rd(file.path(res_dir, "SuppFig13_AUC_by_fold.tsv"), "LODO AUC by fold")
-gs <- rd(file.path(res_dir, "SuppFig13_AUC_gene_sets.tsv"), "LODO AUC, gene sets")
+auc <- rd(file.path(res_dir, "SuppFig13AB_AUC_by_fold.tsv"), "LODO AUC by fold")
+gs <- rd(file.path(res_dir, "SuppFig13D_AUC_gene_sets_seed302.tsv"), "LODO AUC, gene sets")
 if (!is.null(auc)) {
   a <- auc[, .(n_folds = .N, mean_auc = mean(AUC), sd_auc = sd(AUC)),
            by = .(algorithm = algorithm_lab, features = feature_set, subtype)]
@@ -323,7 +324,7 @@ if (!is.null(auc)) {
 # ------------------------------------------------------------
 per <- rd(file.path(surv_dir, "Fig5_survival_meta_percohort.tsv"),
           "per-cohort hazard ratios")
-loco <- rd(file.path(res_dir, "SuppFig14_loco.tsv"),
+loco <- rd(file.path(res_dir, "SuppFig14AB_loco.tsv"),
            "pooled and leave-one-out")
 parts <- list()
 if (!is.null(per)) {
@@ -359,7 +360,7 @@ if (length(parts)) {
 # ------------------------------------------------------------
 # S8 - proportional hazards
 # ------------------------------------------------------------
-s6 <- rd(file.path(res_dir, "SuppFig14_ph_tests.tsv"),
+s6 <- rd(file.path(res_dir, "SuppFig14C_ph_tests.tsv"),
          "proportional hazards tests")
 if (!is.null(s6)) {
   setnames(s6, "term_lab", "term_label", skip_absent = TRUE)
@@ -377,7 +378,7 @@ if (!is.null(s6)) {
 # ------------------------------------------------------------
 # Supporting data, not tables
 # ------------------------------------------------------------
-mk <- rd(file.path(res_dir, "SuppFig13_marker_genes_used.tsv"),
+mk <- rd(file.path(res_dir, "SuppFig13D_marker_genes_used.tsv"),
          "marker genes used")
 if (!is.null(mk)) fwrite(mk, file.path(data_dir, "DataS2_marker_genes.csv"))
 

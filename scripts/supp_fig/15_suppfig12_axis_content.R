@@ -1,14 +1,13 @@
 #!/usr/bin/env Rscript
 # ============================================================
-# Supplementary Figure 12: what the leading axes contain
+# 15  Supplementary Figure 12: what the leading axes contain
 #
-# One idea: the genes and gene sets that define PC1, PC2 and PC3. These
-# panels were built for an earlier Figure 4 layout and are no longer in
-# the main figure.
+# The genes and gene sets that define PC1 to PC4. These panels were built
+# for an earlier Figure 4 layout and are no longer in the main figure.
 #
-# Panels, four components each:
-#   A-D  gene loadings, the k largest in each direction
-#   E-H  Hallmark GSEA of the signed loadings
+# Panels:
+#   A-D  gene loadings for PC1 to PC4, the k largest in each direction
+#   E-H  Hallmark GSEA of the signed loadings for PC1 to PC4
 #
 # PC4 is included even though Fig. 4 reads only the first three, so the
 # panels tile evenly and a reader can see where the compositional
@@ -18,86 +17,56 @@
 # restates the compositional interpretation rather than testing it
 # independently. That belongs in the legend.
 #
-# Reads pca_loadings_with_genes.tsv from the Figure 4 PCA directory and
-# writes alongside the other supplementary figures.
+# Input:
+#   results/Fig4_PCA_expression/pca_loadings_with_genes.tsv
 #
-# Usage:
-#   Rscript plot_SuppFig12_axis_content.R <pca_dir> <out_dir> \
-#     [k] [top_n_dot] [top_n_table]
+# Outputs (results/supp_fig):
+#   SuppFig12A.png ... SuppFig12D.png   loadings, PC1 to PC4
+#   SuppFig12E.png ... SuppFig12H.png   GSEA, PC1 to PC4
+#   SuppFig12<panel>_loadings_top_bottom.tsv
+#   SuppFig12<panel>_GSEA_Hallmark.tsv  SuppFig12<panel>_GSEA_TOP<n>.tsv
 #
-# Example:
-#   Rscript plot_SuppFig12_axis_content.R \
-#     results/Fig4_PCA_expression results 10 6 25
+# Usage (from the repo root):
+#   Rscript scripts/supp_fig/15_suppfig12_axis_content.R \
+#     [--fig4_dir results/Fig4_PCA_expression] [--k 10] \
+#     [--top_n_dot 6] [--top_n_table 25] [--out_dir results/supp_fig]
 #
-# Outputs:
-#   - SuppFig12_PC<k>_loadings_top_bottom.tsv    for k = 1..4
-#   - SuppFig12_PC<k>_loadings.pdf/png/tiff
-#   - SuppFig12_GSEA_Hallmark_PC<k>.tsv
-#   - SuppFig12_GSEA_TOP<top_n_table>_Hallmark_PC<k>.tsv
-#   - SuppFig12_GSEA_Hallmark_PC<k>.pdf/png/tiff
+# fgseaMultilevel estimates small p-values by sampling, so the seed (302)
+# is set before each component and the enrichment tables reproduce.
 # ============================================================
 
 suppressPackageStartupMessages({
-  library(data.table)
-  library(ggplot2)
-  library(dplyr)
   library(fgsea)
   library(msigdbr)
   library(grid)
 })
+.here <- local({
+  a <- commandArgs(trailingOnly = FALSE)
+  hit <- grep("^--file=", a, value = TRUE)
+  if (length(hit)) dirname(normalizePath(sub("^--file=", "", hit[1]))) else getwd()
+})
+source(file.path(.here, "00_helpers.R"))
 
-args <- commandArgs(trailingOnly = TRUE)
+fig4_dir    <- opt("fig4_dir", "results/Fig4_PCA_expression")
+k           <- as.integer(opt("k", 10))
+top_n_dot   <- as.integer(opt("top_n_dot", 6))
+top_n_table <- as.integer(opt("top_n_table", 25))
+out_dir     <- opt("out_dir", PATHS$out_dir)
 
-usage_and_quit <- function(exit_code = 1L) {
-  cat("\n",
-      "Usage:\n",
-      "  Rscript plot_SuppFig12_axis_content.R <pca_dir> <out_dir> [k] [top_n_dot] [top_n_table]\n\n",
-      "Example:\n",
-      "  Rscript plot_SuppFig12_axis_content.R results/Fig4_PCA_expression results 10 6 25\n\n",
-      sep = "")
-  quit(status = exit_code, save = "no")
-}
+loadings_path <- file.path(fig4_dir, "pca_loadings_with_genes.tsv")
+need_file(loadings_path, "scripts/fig4/01_pca.R")
 
-if (length(args) < 2) {
-  message("[ERROR] Missing required arguments: <pca_dir> <out_dir>")
-  usage_and_quit(2L)
-}
-
-# the loadings live with the Figure 4 PCA; the panels go where the other
-# supplementary figures are written
-pca_dir     <- args[1]
-out_dir     <- args[2]
-k           <- ifelse(length(args) >= 3, as.integer(args[3]), 10)
-top_n_dot   <- ifelse(length(args) >= 4, as.integer(args[4]), 6)
-top_n_table <- ifelse(length(args) >= 5, as.integer(args[5]), 25)
-
-if (!dir.exists(pca_dir)) stop("pca_dir does not exist: ", pca_dir)
-dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
-
-message("[INFO] PCA dir:     ", pca_dir)
-message("[INFO] Output dir:  ", out_dir)
-message("[INFO] k:           ", k)
-message("[INFO] top_n_dot:   ", top_n_dot)
-message("[INFO] top_n_table: ", top_n_table)
-
-# four components, so the panels tile evenly as two rows of two
 PCS <- c("PC1", "PC2", "PC3", "PC4")
-
-save_3fmt <- function(p, prefix, width, height, dpi = 600) {
-  ggsave(paste0(prefix, ".pdf"),  p, width = width, height = height, useDingbats = FALSE)
-  ggsave(paste0(prefix, ".png"),  p, width = width, height = height, dpi = dpi)
-  ggsave(paste0(prefix, ".tiff"), p, width = width, height = height,
-         dpi = dpi, device = "tiff", compression = "lzw")
-}
-
-loadings_path <- file.path(pca_dir, "pca_loadings_with_genes.tsv")
-if (!file.exists(loadings_path)) stop("Missing: ", loadings_path)
+LOADING_PANEL <- setNames(paste0("SuppFig12", c("A", "B", "C", "D")), PCS)
+GSEA_PANEL    <- setNames(paste0("SuppFig12", c("E", "F", "G", "H")), PCS)
 
 df <- fread(loadings_path)
 if (!("gene" %in% names(df))) stop("Loadings file must contain column 'gene'.")
 df$gene <- as.character(df$gene)
+PCS <- PCS[PCS %in% names(df)]
+message("[LOAD] ", nrow(df), " genes; components ", paste(PCS, collapse = ", "))
 
-make_loading_lollipop <- function(df, pc_col, k = 10, out_prefix,
+make_loading_lollipop <- function(df, pc_col, k = 10, panel_name,
                                   pos_color = "#000000", neg_color = "#000000") {
   if (!(pc_col %in% colnames(df))) stop("Missing PC column: ", pc_col)
 
@@ -116,8 +85,7 @@ make_loading_lollipop <- function(df, pc_col, k = 10, out_prefix,
   out_tbl <- out_tbl[order(loading)]
   out_tbl[, gene := factor(gene, levels = gene)]
 
-  fwrite(out_tbl, paste0(out_prefix, "_loadings_top_bottom.tsv"), sep = "\t")
-  message("[SAVE] ", paste0(out_prefix, "_loadings_top_bottom.tsv"))
+  save_tsv(out_tbl, paste0(panel_name, "_loadings_top_bottom"), out_dir)
 
   p <- ggplot(out_tbl, aes(x = loading, y = gene)) +
     geom_vline(xintercept = 0, linetype = "dashed", linewidth = 0.85, color = "grey60") +
@@ -140,8 +108,7 @@ make_loading_lollipop <- function(df, pc_col, k = 10, out_prefix,
     ) +
     labs(x = paste0(pc_col, " loading"))
 
-  save_3fmt(p, paste0(out_prefix, "_loadings"), width = 4.5, height = 5.5, dpi = 600)
-  message("[SAVE] ", paste0(out_prefix, "_loadings.[pdf/png/tiff]"))
+  save_png(p, panel_name, 4.5, 5.5, out_dir)
 
   invisible(out_tbl)
 }
@@ -149,11 +116,8 @@ make_loading_lollipop <- function(df, pc_col, k = 10, out_prefix,
 # ------------------------------------------------------------
 # A-D: gene loadings
 # ------------------------------------------------------------
-for (pc in PCS) {
-  make_loading_lollipop(df, pc_col = pc, k = k,
-                        out_prefix = file.path(out_dir,
-                                               paste0("SuppFig12_", pc)))
-}
+for (pc in PCS)
+  make_loading_lollipop(df, pc_col = pc, k = k, panel_name = LOADING_PANEL[[pc]])
 
 make_ranks <- function(load_df, pc_col) {
   r <- load_df[[pc_col]]
@@ -163,11 +127,6 @@ make_ranks <- function(load_df, pc_col) {
   r <- sort(r, decreasing = TRUE)
   r
 }
-
-# the GSEA half was written against a frame called load_df; the loadings
-# were already read above, so the same object is reused rather than the
-# file being opened twice
-load_df <- df
 
 hallmark <- if ("collection" %in% names(formals(msigdbr::msigdbr))) {
   msigdbr(species = "Homo sapiens", collection = "H")
@@ -212,7 +171,7 @@ export_top_pathways <- function(fg, pc_label, top_n = 25, out_file) {
   invisible(out)
 }
 
-plot_fgsea_dot <- function(fg, pc_label, top_n = 6, out_prefix) {
+plot_fgsea_dot <- function(fg, pc_label, top_n = 6, panel_name) {
   if (!nrow(fg)) return(NULL)
 
   fg <- as.data.table(fg)
@@ -251,8 +210,7 @@ plot_fgsea_dot <- function(fg, pc_label, top_n = 6, out_prefix) {
       size  = expression(-log[10]("FDR"))
     )
 
-  save_3fmt(p, out_prefix, width = 12.0, height = 5.5, dpi = 600)
-  message("[SAVE] ", out_prefix, ".[pdf/png/tiff]")
+  save_png(p, panel_name, 12.0, 5.5, out_dir)
   invisible(p)
 }
 
@@ -260,19 +218,12 @@ plot_fgsea_dot <- function(fg, pc_label, top_n = 6, out_prefix) {
 # E-H: Hallmark GSEA of the signed loadings
 # ------------------------------------------------------------
 for (pc in PCS) {
-  ranks <- make_ranks(load_df, pc)
-  fg <- run_fgsea(ranks, pathways_H,
-                  file.path(out_dir,
-                            paste0("SuppFig12_GSEA_Hallmark_", pc, ".tsv")))
-  export_top_pathways(
-    fg, pc, top_n = top_n_table,
-    out_file = file.path(out_dir,
-                         paste0("SuppFig12_GSEA_TOP", top_n_table,
-                                "_Hallmark_", pc, ".tsv"))
-  )
-  plot_fgsea_dot(fg, pc, top_n = top_n_dot,
-                 out_prefix = file.path(out_dir,
-                                        paste0("SuppFig12_GSEA_Hallmark_", pc)))
+  set.seed(SEED)
+  panel <- GSEA_PANEL[[pc]]
+  fg <- run_fgsea(make_ranks(df, pc), pathways_H,
+                  file.path(out_dir, paste0(panel, "_GSEA_Hallmark.tsv")))
+  export_top_pathways(fg, pc, top_n = top_n_table,
+                      out_file = file.path(out_dir, paste0(panel, "_GSEA_TOP",
+                                                           top_n_table, ".tsv")))
+  plot_fgsea_dot(fg, pc, top_n = top_n_dot, panel_name = panel)
 }
-
-message("\nFig. S12 complete. Outputs in: ", out_dir)

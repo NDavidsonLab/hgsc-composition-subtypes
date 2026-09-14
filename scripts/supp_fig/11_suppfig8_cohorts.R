@@ -1,17 +1,17 @@
 #!/usr/bin/env Rscript
 # ============================================================
-# Supplementary Figure 8: what the primary cohorts look like
+# 11  Supplementary Figure 8: what the primary cohorts look like
 #
-# One idea: the compositional space the ten primary cohorts occupy, and
-# how similar they are to each other. This is where the observed window
-# shaded in Fig. 2B, 2C and S5 is defined, and where the claim that the
-# subtypes recur across independent cohorts is shown rather than cited.
+# The compositional space the primary cohorts occupy, and how similar they
+# are to each other. This is where the observed window shaded in Fig. 2B,
+# 2C and S5 is defined, and where the claim that the subtypes recur
+# across independent cohorts is shown rather than cited.
 #
-# It also carries the point the paper leans on twice: these cohorts were
-# assembled under tumor-content criteria, so their compositional range is
-# narrower and more epithelial than tumors at large. Composition still
-# organizes the leading axes of expression within it, which is the range
-# in which consensusOV was defined and is applied.
+# These cohorts were assembled under tumor-content criteria, so their
+# compositional range is narrower and more epithelial than tumors at
+# large. Composition still organizes the leading axes of expression
+# within it, which is the range in which consensusOV was defined and is
+# applied.
 #
 # Panels, all in the grammar of Fig. 5C and 5F, cohorts on the y axis:
 #   A  inferred proportion per compartment per cohort, median with the
@@ -21,55 +21,50 @@
 #   D  call margin per cohort, the highest subtype probability minus the
 #      second
 #
-# Usage:
-#   Rscript plot_SuppFig8_cohorts.R \
-#     --merged     data_local/merged/merged_ALL.csv \
-#     --out_prefix results/SuppFig8 \
-#     [--cohort_col dataset] [--limit_q 0.99] \
-#     [--platforms "TCGA_array:Microarray,Schildkraut:RNA-seq,..."]
+# B, C and D share a cohort axis and are saved at matched heights, with
+# the cohort names drawn once on B, so they align when placed side by
+# side.
 #
-# --platforms is optional and orders the cohorts by platform in every
-# panel when given. Without it cohorts are ordered by sample count.
+# Input:
+#   data_local/deconvolution/merged/merged_ALL.csv
+#
+# Outputs (results/supp_fig):
+#   SuppFig8A.png  SuppFig8B.png  SuppFig8C.png  SuppFig8D.png
+#   SuppFig8A_by_cohort.tsv  SuppFig8A_window.tsv  SuppFig8B_composition.tsv
+#   SuppFig8C_subtype_freq.tsv  SuppFig8D_margins.tsv
+#
+# Usage (from the repo root):
+#   Rscript scripts/supp_fig/11_suppfig8_cohorts.R \
+#     [--merged data_local/deconvolution/merged/merged_ALL.csv] \
+#     [--cohort_col dataset] [--limit_q 0.99] \
+#     [--platforms "TCGA_microarray:Microarray,SCHILDKRAUT:RNA-seq,..."] \
+#     [--out_dir results/supp_fig]
+#
+# --platforms orders the cohorts by platform in every panel. Without it
+# cohorts are ordered by sample count. Seed 302 fixes the jitter in D.
 # ============================================================
 
 suppressPackageStartupMessages({
-  library(data.table)
-  library(dplyr)
   library(tidyr)
-  library(ggplot2)
-  library(patchwork)
-  library(scales)
   library(grid)
 })
-
-get_script_dir <- function() {
+.here <- local({
   a <- commandArgs(trailingOnly = FALSE)
   hit <- grep("^--file=", a, value = TRUE)
-  if (length(hit) > 0) return(dirname(normalizePath(sub("^--file=", "", hit[1]))))
-  getwd()
-}
-.helpers <- c(file.path(get_script_dir(), "plot_helpers.R"),
-              file.path(dirname(get_script_dir()), "plot_helpers.R"))
-.hit <- .helpers[file.exists(.helpers)]
-if (!length(.hit))
-  stop("plot_helpers.R not found in ",
-       paste(unique(dirname(.helpers)), collapse = " or "))
-source(.hit[1])
+  if (length(hit)) dirname(normalizePath(sub("^--file=", "", hit[1]))) else getwd()
+})
+source(file.path(.here, "00_helpers.R"))
 
-INK <- "grey20"
+merged_in  <- opt("merged", PATHS$merged_all)
+cohort_col <- opt("cohort_col", "dataset")
+limit_q    <- as.numeric(opt("limit_q", 0.99))
+plat_in    <- opt("platforms", NULL)
+out_dir    <- opt("out_dir", PATHS$out_dir)
+
+need_file(merged_in, "the deconvolution pipeline (deconvolution/)")
 
 # column name in merged_ALL -> the name used in the paper
-BULK_DISPLAY <- c(
-  "malignant"        = "Epithelial cell",
-  "fibroblast"       = "Fibroblast",
-  "monocyte"         = "Monocyte",
-  "T cell"           = "T cell",
-  "endothelial cell" = "Endothelial cell",
-  "B cell"           = "B cell",
-  "plasma cell"      = "Plasma cell",
-  "dendritic cell"   = "Dendritic cell",
-  "mast cell"        = "Mast cell"
-)
+BULK_DISPLAY <- setNames(names(BULK_COL), unname(BULK_COL))
 CT_ORDER <- c("Epithelial cell", "Fibroblast", "Monocyte", "T cell",
               "Endothelial cell", "B cell", "Plasma cell",
               "Dendritic cell", "Mast cell")
@@ -88,9 +83,6 @@ COMPARTMENT_3 <- c(
 COMPARTMENT_COLS <- c(Epithelial = "#CC79A7", Stromal = "#C9A000",
                       Immune = "#0072B2")
 
-if (!is.null(celltype_colors) && "Malignant cell" %in% names(celltype_colors))
-  celltype_colors[["Epithelial cell"]] <- celltype_colors[["Malignant cell"]]
-
 # cohort names as they appear in merged_ALL, and as they should read in
 # the figure. Anything not listed is left alone.
 COHORT_DISPLAY <- c(
@@ -103,21 +95,6 @@ display_cohort <- function(x) {
   out <- unname(COHORT_DISPLAY[as.character(x)])
   ifelse(is.na(out), as.character(x), out)
 }
-
-args <- commandArgs(trailingOnly = TRUE)
-opt <- function(n, d = NULL) {
-  i <- which(args == paste0("--", n))
-  if (length(i) && i[1] + 1 <= length(args)) args[i[1] + 1] else d
-}
-merged_in  <- opt("merged")
-cohort_col <- opt("cohort_col", "dataset")
-limit_q    <- as.numeric(opt("limit_q", 0.99))
-plat_in    <- opt("platforms", NULL)
-out_prefix <- opt("out_prefix", "SuppFig8")
-
-if (is.null(merged_in)) stop("--merged is required")
-if (!file.exists(merged_in)) stop("Not found: ", merged_in)
-dir.create(dirname(out_prefix), recursive = TRUE, showWarnings = FALSE)
 
 base_theme <- function(base = 26) {
   theme_classic(base_size = base) +
@@ -136,16 +113,6 @@ base_theme <- function(base = 26) {
       plot.title  = element_blank(),
       plot.margin = margin(12, 20, 12, 16)
     )
-}
-
-save_all <- function(p, base, w, h) {
-  ggsave(paste0(base, ".pdf"),  p, width = w, height = h,
-         units = "in", useDingbats = FALSE)
-  ggsave(paste0(base, ".png"),  p, width = w, height = h,
-         units = "in", dpi = 300)
-  ggsave(paste0(base, ".tiff"), p, width = w, height = h,
-         units = "in", dpi = 600, compression = "lzw")
-  message("[SAVE] ", base, ".pdf / .png / .tiff")
 }
 
 # ------------------------------------------------------------
@@ -214,8 +181,8 @@ cat("\n=== POOLED, AND THE OBSERVED WINDOW USED IN FIG 2 AND S5 ===\n")
 print(as.data.frame(pooled %>%
         transmute(compartment = ct, pooled_median = round(pooled_med, 3),
                   window_upper = round(window, 3))), row.names = FALSE)
-fwrite(rng,    paste0(out_prefix, "A_by_cohort.tsv"), sep = "\t")
-fwrite(pooled, paste0(out_prefix, "A_window.tsv"),    sep = "\t")
+save_tsv(rng,    "SuppFig8A_by_cohort", out_dir)
+save_tsv(pooled, "SuppFig8A_window",    out_dir)
 
 fill_of <- function(x) {
   v <- celltype_colors[[as.character(x)]]
@@ -298,7 +265,7 @@ cat("\n=== MEDIAN COMPOSITION PER COHORT, THREE COMPARTMENTS ===\n")
 print(as.data.frame(comp3 %>% select(cohort, grp, frac) %>%
         pivot_wider(names_from = grp, values_from = frac) %>%
         mutate(across(where(is.numeric), ~ round(.x, 3)))), row.names = FALSE)
-fwrite(comp3, paste0(out_prefix, "B_composition.tsv"), sep = "\t")
+save_tsv(comp3, "SuppFig8B_composition", out_dir)
 
 # B, C and D sit in one row and carry the cohort names only once, so they
 # are set smaller than panel A rather than inheriting its base size
@@ -343,7 +310,7 @@ if ("subtype" %in% names(m)) {
   print(as.data.frame(sub_f %>% select(cohort, subtype, frac) %>%
           pivot_wider(names_from = subtype, values_from = frac) %>%
           mutate(across(where(is.numeric), ~ round(.x, 3)))), row.names = FALSE)
-  fwrite(sub_f, paste0(out_prefix, "C_subtype_freq.tsv"), sep = "\t")
+  save_tsv(sub_f, "SuppFig8C_subtype_freq", out_dir)
 
   pC <- ggplot(sub_f, aes(frac, cohort, fill = subtype)) +
     geom_col(width = 0.78, colour = INK, linewidth = 0.5) +
@@ -391,14 +358,14 @@ if (!is.null(marg)) {
         row.names = FALSE)
   cat(sprintf("\n  pooled median margin %.3f; %.1f%% of tumors below 0.25\n\n",
               median(marg$margin), 100 * mean(marg$margin < 0.25)))
-  fwrite(marg, paste0(out_prefix, "D_margins.tsv"), sep = "\t")
+  save_tsv(marg, "SuppFig8D_margins", out_dir)
 
   pD <- ggplot(marg, aes(margin, cohort)) +
     geom_vline(xintercept = median(marg$margin), linetype = "dashed",
                colour = "grey55", linewidth = 1.2) +
     geom_point(aes(fill = subtype), shape = 21, colour = INK, stroke = 0.3,
                size = 3.2, alpha = 0.55,
-               position = position_jitter(height = 0.22, width = 0)) +
+               position = position_jitter(height = 0.22, width = 0, seed = SEED)) +
     geom_crossbar(data = med_m, inherit.aes = FALSE,
                   aes(x = m, y = cohort, xmin = m, xmax = m),
                   width = 0.62, linewidth = 1.3, colour = "#C1272D",
@@ -413,23 +380,13 @@ if (!is.null(marg)) {
 
 # ------------------------------------------------------------
 # Save
+#
+# B, C and D share a cohort axis, so the names are drawn once on B and
+# the other two get the width back. Heights are matched so the three
+# align when placed in a row.
 # ------------------------------------------------------------
 nr <- length(ord)
-save_all(pA, paste0(out_prefix, "A_range"), 20.0, 5.0 * 3)
-
-# B, C and D share a cohort axis, so the names are drawn once on B and the
-# other two get the width back, as in the assembled Fig. S4
-save_all(pB, paste0(out_prefix, "B_composition"), 6.6, 1.0 + 0.43 * nr)
-if (!is.null(pC))
-  save_all(pC, paste0(out_prefix, "C_subtype_freq"), 3.3, 1.0 + 0.43 * nr)
-if (!is.null(pD))
-  save_all(pD, paste0(out_prefix, "D_margin"), 3.7, 1.0 + 0.43 * nr)
-
-# patchwork lays these out as separate plots, so the gap between them comes
-# from each plot's own margin rather than from panel.spacing
-gap <- theme(plot.margin = margin(12, 42, 12, 42))
-
-bcd <- pB + gap
-if (!is.null(pC)) bcd <- bcd | (pC + gap)
-if (!is.null(pD)) bcd <- bcd | (pD + gap)
-save_all(bcd, paste0(out_prefix, "BCD_cohorts"), 17.7, 1.0 + 0.43 * nr)
+save_png(pA, "SuppFig8A", 20.0, 5.0 * 3, out_dir)
+save_png(pB, "SuppFig8B", 6.6, 1.0 + 0.43 * nr, out_dir)
+if (!is.null(pC)) save_png(pC, "SuppFig8C", 3.3, 1.0 + 0.43 * nr, out_dir)
+if (!is.null(pD)) save_png(pD, "SuppFig8D", 3.7, 1.0 + 0.43 * nr, out_dir)

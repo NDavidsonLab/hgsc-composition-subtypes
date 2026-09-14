@@ -1,19 +1,19 @@
 #!/usr/bin/env Rscript
 # ============================================================
-# Supplementary Figure 14: the survival result under leave-one-cohort-out
-# re-estimation, model diagnostics, and covariate collinearity
+# 17  Supplementary Figure 14: the survival result under leave-one-cohort-
+#     out re-estimation, model diagnostics, and covariate collinearity
 #
-# One idea: Figure 5F pools eight cohorts by random effects and reports
-# that subtype hazard ratios attenuate once composition enters the model.
-# That claim rests on a pooled estimate, on the proportional hazards
+# Figure 5 pools the survival cohorts by random effects and reports that
+# subtype hazard ratios attenuate once composition enters the model. That
+# claim rests on a pooled estimate, on the proportional hazards
 # assumption, and on the compositional covariates being separable from
 # one another. This tests all three.
 #
 # Panels:
 #   A  each pooled hazard ratio re-estimated with one cohort left out,
 #      so a single cohort driving the pooled value would be visible
-#   B  heterogeneity of the pooled estimates, I2 and tau2, with and
-#      without composition in the model
+#   B  heterogeneity of the pooled estimates, I2, with and without
+#      composition in the model
 #   C  Schoenfeld residual tests of the proportional hazards assumption,
 #      per term and globally, in every cohort
 #   D  correlation among the compositional covariates within each cohort.
@@ -21,37 +21,35 @@
 #      not independent and the strength of that dependence belongs in the
 #      record.
 #
-# Reads what 06 and 07 write. Panels C and D need the joined per-sample
-# table 07 saves to objects/survival_joined.rds.
+# Inputs (results/Fig5_prediction/survival, from scripts/fig5 07):
+#   Fig5_survival_meta_percohort.tsv    per-cohort estimates, A and B
+#   objects/survival_joined.rds         per-tumor table, C and D
 #
-# Usage:
-#   Rscript plot_SuppFig14_survival_robustness.R \
-#     --surv_dir   results/Fig5_prediction/survival \
-#     --out_prefix results/SuppFig14
+# Outputs (results/supp_fig):
+#   SuppFig14A.png  SuppFig14B.png  SuppFig14C.png  SuppFig14D.png
+#   SuppFig14A_with_legend.png    a reference copy of A with its legend,
+#                                 for checking the hand-drawn one; not a panel
+#   SuppFig14AB_loco.tsv  SuppFig14C_ph_tests.tsv  SuppFig14D_collinearity.tsv
+#
+# Usage (from the repo root):
+#   Rscript scripts/supp_fig/17_suppfig14_survival_robustness.R \
+#     [--surv_dir results/Fig5_prediction/survival] [--out_dir results/supp_fig]
+#
+# Nothing here is random. Legends are drawn by hand on the assembled
+# figure; what each panel needs is printed at the end of the run.
 # ============================================================
 
 suppressPackageStartupMessages({
-  library(data.table)
-  library(dplyr)
   library(tidyr)
-  library(ggplot2)
-  library(patchwork)
-  library(scales)
   library(grid)
   library(survival)
 })
-
-get_script_dir <- function() {
+.here <- local({
   a <- commandArgs(trailingOnly = FALSE)
   hit <- grep("^--file=", a, value = TRUE)
-  if (length(hit) > 0) return(dirname(normalizePath(sub("^--file=", "", hit[1]))))
-  getwd()
-}
-sdir <- get_script_dir()
-for (h in c(file.path(sdir, "plot_helpers.R"),
-            file.path(dirname(sdir), "plot_helpers.R"))) {
-  if (file.exists(h)) { source(h); break }
-}
+  if (length(hit)) dirname(normalizePath(sub("^--file=", "", hit[1]))) else getwd()
+})
+source(file.path(.here, "00_helpers.R"))
 
 INK <- "black"; RULE <- "grey15"
 
@@ -68,15 +66,11 @@ display_cohort <- function(x) {
          "TCGA (array)", out)
 }
 
-args <- commandArgs(trailingOnly = TRUE)
-opt <- function(n, d = NULL) {
-  i <- which(args == paste0("--", n))
-  if (length(i) && i[1] + 1 <= length(args)) args[i[1] + 1] else d
-}
-surv_dir   <- opt("surv_dir", "results/Fig5_prediction/survival")
-out_prefix <- opt("out_prefix", "results/SuppFig14")
-if (!dir.exists(surv_dir)) stop("Not found: ", surv_dir)
-dir.create(dirname(out_prefix), recursive = TRUE, showWarnings = FALSE)
+surv_dir <- opt("surv_dir", "results/Fig5_prediction/survival")
+out_dir  <- opt("out_dir", PATHS$out_dir)
+if (!dir.exists(surv_dir))
+  stop("Not found: ", surv_dir, "\n  It is built by scripts/fig5 (07).", call. = FALSE)
+dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
 
 # th_dot, from 05_fig5B so the panels match Fig. 5
 th_dot <- theme_classic(base_size = 28) +
@@ -96,15 +90,6 @@ th_dot <- theme_classic(base_size = 28) +
 # legend.position = "none", and what each panel needs is printed at the
 # end of the run.
 
-save_all <- function(p, base, w, h) {
-  ggsave(paste0(base, ".pdf"),  p, width = w, height = h,
-         units = "in", useDingbats = FALSE)
-  ggsave(paste0(base, ".png"),  p, width = w, height = h,
-         units = "in", dpi = 300)
-  ggsave(paste0(base, ".tiff"), p, width = w, height = h,
-         units = "in", dpi = 600, compression = "lzw")
-  message("[SAVE] ", base, ".pdf / .png / .tiff")
-}
 
 # ------------------------------------------------------------
 # DerSimonian-Laird, the same estimator 07 uses, so a leave-one-out
@@ -131,7 +116,13 @@ dl_pool <- function(loghr, se) {
 # A and B: leave one cohort out of the pool
 # ------------------------------------------------------------
 per_file <- file.path(surv_dir, "Fig5_survival_meta_percohort.tsv")
-if (!file.exists(per_file)) stop("Not found: ", per_file)
+if (!file.exists(per_file)) {
+  alt <- list.files(surv_dir, pattern = "percohort.*\\.tsv$", full.names = TRUE)
+  if (!length(alt)) stop("Not found: ", per_file, "\n  It is written by scripts/fig5 (07).",
+                         call. = FALSE)
+  per_file <- alt[1]
+  message("[LOAD] using ", per_file)
+}
 per <- fread(per_file)
 per[, cohort := display_cohort(dataset)]
 REF_SUB_LAB <- "MES"
@@ -164,7 +155,7 @@ loco_dt <- rbindlist(loco, fill = TRUE)
 full_dt <- rbindlist(pooled_rows, fill = TRUE)
 
 if (!nrow(loco_dt)) stop("Leave-one-cohort-out produced nothing.")
-fwrite(rbind(full_dt, loco_dt), paste0(out_prefix, "_loco.tsv"), sep = "\t")
+save_tsv(rbind(full_dt, loco_dt, fill = TRUE), "SuppFig14AB_loco", out_dir)
 
 sub_terms <- intersect(unique(loco_dt$term),
                        if (exists("subtype_levels")) subtype_levels else
@@ -283,7 +274,7 @@ if (!file.exists(obj_file)) {
           row.names = FALSE)
     cat(sprintf("\n  %d of %d term-cohort tests below 0.05\n\n",
                 sum(zph$p_value < 0.05, na.rm = TRUE), nrow(zph)))
-    fwrite(zph, paste0(out_prefix, "_ph_tests.tsv"), sep = "\t")
+    save_tsv(zph, "SuppFig14C_ph_tests", out_dir)
 
     zph[, cohort := factor(cohort, levels = rev(sort(unique(cohort))))]
     pC <- ggplot(zph, aes(p_value, cohort)) +
@@ -330,7 +321,7 @@ if (!file.exists(obj_file)) {
                                median = round(median(rho), 3),
                                max = round(max(rho), 3)), by = pair]),
           row.names = FALSE)
-    fwrite(cr, paste0(out_prefix, "_collinearity.tsv"), sep = "\t")
+    save_tsv(cr, "SuppFig14D_collinearity", out_dir)
 
     cr[, pair := factor(pair, levels = rev(sort(unique(pair))))]
     pD <- ggplot(cr, aes(rho, pair)) +
@@ -365,7 +356,8 @@ pA_ref <- pA +
 
 cat("\n=== LEGENDS TO ADD BY HAND ===\n")
 cat("  A  shape: circle = Subtype, triangle = Subtype + composition\n")
-cat("     grey points are the ten leave-one-cohort-out estimates;\n")
+cat("     grey points are the ", uniqueN(per$cohort),
+    " leave-one-cohort-out estimates;\n", sep = "")
 cat("     the coloured point and bar are the full pooled estimate\n")
 cat("     fill: subtype colours, hazard ratio against ", REF_SUB_LAB, "\n", sep = "")
 cat("  B  shape: circle = Subtype, triangle = Subtype + composition\n")
@@ -379,9 +371,8 @@ if (!is.null(pD))
       "     across cohorts\n", sep = "")
 cat("\n")
 
-save_all(pA, paste0(out_prefix, "A_leave_one_out"), 6.2, 4.2)
-save_all(pA_ref, paste0(out_prefix, "A_leave_one_out_WITH_LEGEND"), 6.2, 4.8)
-save_all(pB, paste0(out_prefix, "B_heterogeneity"), 5.4, 4.2)
-if (!is.null(pC)) save_all(pC, paste0(out_prefix, "C_proportional_hazards"),
-                           8.1, 4.6)
-if (!is.null(pD)) save_all(pD, paste0(out_prefix, "D_collinearity"), 3.9, 4.2)
+save_png(pA,     "SuppFig14A", 6.2, 4.2, out_dir)
+save_png(pA_ref, "SuppFig14A_with_legend", 6.2, 4.8, out_dir)
+save_png(pB,     "SuppFig14B", 5.4, 4.2, out_dir)
+if (!is.null(pC)) save_png(pC, "SuppFig14C", 8.1, 4.6, out_dir)
+if (!is.null(pD)) save_png(pD, "SuppFig14D", 3.9, 4.2, out_dir)

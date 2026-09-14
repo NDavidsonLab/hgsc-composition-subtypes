@@ -1,9 +1,9 @@
 #!/usr/bin/env Rscript
 # ============================================================
-# Supplementary Figure 1: the single-cell reference and its annotation
+# 04  Supplementary Figure 1: the single-cell reference and its annotation
 #
-# One idea: what the reconstituted tumours in Figure 1 are made of, and
-# which patients could be reconstituted at all.
+# What the reconstituted tumours in Figure 1 are made of, and which
+# patients could be reconstituted at all.
 #
 # Panels:
 #   A  cells per compartment across the whole reference
@@ -11,85 +11,54 @@
 #   C  counted composition per patient, sorted by epithelial fraction
 #   D  which patients clear the thresholds for the Figure 1 builds
 #
-# There is no embedding panel: the reference object carries no obsm, and
-# computing a UMAP over 337,768 cells to colour it by nine labels would
-# add a figure without adding a fact.
+# There is no embedding panel. The reference object carries no obsm, and
+# a UMAP over 337,765 cells coloured by nine labels would add a figure
+# without adding a fact.
 #
-# Aesthetics follow the main figures: INK grey furniture, panel borders,
-# shape 21 points, celltype_colors from plot_helpers.R.
+# Inputs:
+#   data_local/simulation/sc_cells.tsv        from 02_extract_sc_metadata.py
+#   results/simulation/subtypes_native.csv    to check panel D, optional
 #
-# Usage:
-#   Rscript plot_SuppFig1_reference.R \
-#     --cells   2_outputs/sc_cells.tsv \
-#     --out_prefix results/SuppFig1 \
+# Outputs (results/supp_fig):
+#   SuppFig1A.png  SuppFig1B.png  SuppFig1C.png  SuppFig1D.png
+#   SuppFig1A_compartment_counts.tsv  SuppFig1BC_per_patient.tsv
+#   SuppFig1D_eligibility.tsv
+#
+# Usage (from the repo root):
+#   Rscript scripts/supp_fig/04_suppfig1_reference.R \
+#     [--cells data_local/simulation/sc_cells.tsv] \
+#     [--native results/simulation/subtypes_native.csv] \
+#     [--out_dir results/supp_fig] \
 #     [--min_patient_cells 500] [--min_patient_malignant 200]
 #
-# --cells is the TSV written by extract_sc_metadata.py: cell_id, label,
-# patient, site. The two thresholds must match what simulate_designs.py
-# was run with, or panel D describes a different patient set than Fig. 1.
+# The two thresholds must match what simulate_designs.py was run with for
+# the native design. Panel D is checked against that design's donors, and
+# a mismatch is reported rather than drawn silently.
 # ============================================================
 
 suppressPackageStartupMessages({
-  library(data.table)
-  library(dplyr)
-  library(ggplot2)
   library(patchwork)
-  library(scales)
   library(grid)
 })
-
-get_script_dir <- function() {
+.here <- local({
   a <- commandArgs(trailingOnly = FALSE)
   hit <- grep("^--file=", a, value = TRUE)
-  if (length(hit) > 0) return(dirname(normalizePath(sub("^--file=", "", hit[1]))))
-  getwd()
-}
-.helpers <- c(file.path(get_script_dir(), "plot_helpers.R"),
-              file.path(dirname(get_script_dir()), "plot_helpers.R"))
-.hit <- .helpers[file.exists(.helpers)]
-if (!length(.hit))
-  stop("plot_helpers.R not found in ",
-       paste(unique(dirname(.helpers)), collapse = " or "))
-source(.hit[1])
+  if (length(hit)) dirname(normalizePath(sub("^--file=", "", hit[1]))) else getwd()
+})
+source(file.path(.here, "00_helpers.R"))
 
-INK <- "grey20"
+cells_f   <- opt("cells", file.path(PATHS$sim_data, "sc_cells.tsv"))
+native_f  <- opt("native", subtypes_path("native"))
+out_dir   <- opt("out_dir", PATHS$out_dir)
+min_cells <- as.integer(opt("min_patient_cells", 500))
+min_mal   <- as.integer(opt("min_patient_malignant", 200))
 
-# reference label -> the names used in the paper
-REF_TO_DISPLAY <- c(
-  "Ovarian.cancer.cell" = "Epithelial cell",
-  "Fibroblast"          = "Fibroblast",
-  "Myeloid.cell"        = "Monocyte",
-  "T.cell"              = "T cell",
-  "B.cell"              = "B cell",
-  "Endothelial.cell"    = "Endothelial cell",
-  "Plasma.cell"         = "Plasma cell",
-  "Dendritic.cell"      = "Dendritic cell",
-  "Mast.cell"           = "Mast cell"
-)
+need_file(cells_f, "scripts/supp_fig/02_extract_sc_metadata.py")
+
 # stacking order: the compartments that carry the argument first
 CT_ORDER <- c("Epithelial cell", "Fibroblast", "Monocyte", "T cell",
               "Endothelial cell", "Plasma cell", "B cell",
               "Dendritic cell", "Mast cell")
-
-# plot_helpers.R keys its palette on "Malignant cell"; the paper calls the
-# same compartment "Epithelial cell". Copy the colour across rather than
-# editing the shared helper, which the main figures also use.
-if (!is.null(celltype_colors) && "Malignant cell" %in% names(celltype_colors))
-  celltype_colors[["Epithelial cell"]] <- celltype_colors[["Malignant cell"]]
-
-args <- commandArgs(trailingOnly = TRUE)
-opt <- function(n, d = NULL) {
-  i <- which(args == paste0("--", n))
-  if (length(i) && i[1] + 1 <= length(args)) args[i[1] + 1] else d
-}
-cells_f    <- opt("cells")
-out_prefix <- opt("out_prefix", "SuppFig1")
-min_cells  <- as.integer(opt("min_patient_cells", 500))
-min_mal    <- as.integer(opt("min_patient_malignant", 200))
-
-if (is.null(cells_f)) stop("--cells is required")
-if (!file.exists(cells_f)) stop("Not found: ", cells_f)
-dir.create(dirname(out_prefix), recursive = TRUE, showWarnings = FALSE)
 
 base_theme <- function(base = 22) {
   theme_classic(base_size = base) +
@@ -111,23 +80,13 @@ base_theme <- function(base = 22) {
     )
 }
 
-save_all <- function(p, base, w, h) {
-  ggsave(paste0(base, ".pdf"),  p, width = w, height = h,
-         units = "in", useDingbats = FALSE)
-  ggsave(paste0(base, ".png"),  p, width = w, height = h,
-         units = "in", dpi = 300)
-  ggsave(paste0(base, ".tiff"), p, width = w, height = h,
-         units = "in", dpi = 600, compression = "lzw")
-  message("[SAVE] ", base, ".pdf / .png / .tiff")
-}
-
 # ------------------------------------------------------------
 # Load and annotate
 # ------------------------------------------------------------
 cl <- as.data.frame(fread(cells_f))
 message("[LOAD] ", nrow(cl), " cells")
 
-cl$ct <- unname(REF_TO_DISPLAY[as.character(cl$label)])
+cl$ct <- to_display(cl$label)
 dropped <- sum(is.na(cl$ct))
 if (dropped) {
   lab <- sort(unique(cl$label[is.na(cl$ct)]))
@@ -154,7 +113,7 @@ cat("\n=== CELLS PER COMPARTMENT ===\n")
 print(as.data.frame(ct_n %>% transmute(compartment = ct, n,
                                        frac = round(frac, 4))),
       row.names = FALSE)
-fwrite(ct_n, paste0(out_prefix, "A_compartment_counts.tsv"), sep = "\t")
+save_tsv(ct_n, "SuppFig1A_compartment_counts", out_dir)
 
 pA <- ggplot(ct_n, aes(reorder(ct, n), n, fill = ct)) +
   geom_col(width = 0.8, colour = INK, linewidth = 0.4) +
@@ -179,7 +138,7 @@ epi_ord <- c(epi_ord, setdiff(unique(per_pat$patient), epi_ord))
 short <- function(x) sub("^SPECTRUM-OV-", "OV-", x)
 per_pat$patient <- factor(short(per_pat$patient), levels = short(epi_ord))
 
-fwrite(per_pat, paste0(out_prefix, "BC_per_patient.tsv"), sep = "\t")
+save_tsv(per_pat, "SuppFig1BC_per_patient", out_dir)
 
 pat_theme <- theme(axis.text.x = element_text(angle = 90, vjust = 0.5,
                                               hjust = 1, size = 18,
@@ -223,7 +182,32 @@ cat(sprintf("  %d of %d patients pass\n\n", sum(elig$passes), nrow(elig)))
 if (any(!elig$passes))
   print(as.data.frame(elig %>% filter(!passes) %>%
           transmute(patient, total, malignant, sites)), row.names = FALSE)
-fwrite(elig, paste0(out_prefix, "D_eligibility.tsv"), sep = "\t")
+save_tsv(elig, "SuppFig1D_eligibility", out_dir)
+
+# The native design applied its own thresholds when it was built. If the
+# patients it kept differ from the ones passing here, panel D is drawing
+# a different patient set from Figure 1.
+if (file.exists(native_f)) {
+  nd <- tryCatch(unique(as.character(fread(native_f, select = "donor")$donor)),
+                 error = function(e) NULL)
+  if (is.null(nd)) {
+    message("[CHECK] no donor column in ", native_f, "; panel D not checked")
+  } else {
+    passed <- as.character(elig$patient[elig$passes])
+    only_here <- setdiff(passed, nd); only_native <- setdiff(nd, passed)
+    if (!length(only_here) && !length(only_native)) {
+      message("[CHECK] panel D matches the native design: ", length(nd), " patients")
+    } else {
+      message("[WARN] panel D and the native design disagree. Passing here only: ",
+              paste(only_here, collapse = ", "), "; in native only: ",
+              paste(only_native, collapse = ", "),
+              ". Check --min_patient_cells and --min_patient_malignant against ",
+              "the thresholds the native design was built with.")
+    }
+  }
+} else {
+  message("[CHECK] ", native_f, " not found; panel D not checked")
+}
 
 pD <- ggplot(elig, aes(total, malignant, fill = passes)) +
   geom_vline(xintercept = min_cells, linetype = "dashed",
@@ -242,11 +226,7 @@ pD <- ggplot(elig, aes(total, malignant, fill = passes)) +
 # ------------------------------------------------------------
 # Save
 # ------------------------------------------------------------
-save_all(pA, paste0(out_prefix, "A_compartments"),  8.0,  7.0)
-save_all(pB, paste0(out_prefix, "B_cells"),        16.0,  4.2)
-save_all(pC, paste0(out_prefix, "C_composition"),  16.0,  4.8)
-save_all(pD, paste0(out_prefix, "D_eligibility"),   6.0,  7.0)
-
-top <- (pA | pD) + plot_layout(widths = c(1, 0.8))
-g <- top / pB / pC + plot_layout(heights = c(1.4, 0.7, 0.8))
-save_all(g, paste0(out_prefix, "_assembled"), 18.0, 15.0)
+save_png(pA, "SuppFig1A",  8.0, 7.0, out_dir)
+save_png(pB, "SuppFig1B", 16.0, 4.2, out_dir)
+save_png(pC, "SuppFig1C", 16.0, 4.8, out_dir)
+save_png(pD, "SuppFig1D",  6.0, 7.0, out_dir)

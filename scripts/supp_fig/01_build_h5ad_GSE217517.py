@@ -1,27 +1,37 @@
 #!/usr/bin/env python3
 # ============================================================
-# Build a BuDDI-ready h5ad from the GSE217517 single-cell data
+# 01  Build an annotated h5ad from the GSE217517 single-cell data
 #
-# The titration pipeline needs an annotated h5ad whose `labels` column
-# uses the same nine compartment names as the primary reference, so the
-# same simulate_designs.py call works on both without special cases.
+# The second-reference titration needs an h5ad whose `labels` column uses
+# the same nine compartment names as the primary reference, so that
+# simulate_designs.py runs on both without special cases.
 #
-# The loading and label mapping here reproduce
-# 01_make_pseudobulks_GSE217517.R: per-sample matrix, barcodes and
-# features, per-sample <sample>_labels.txt with Barcode and cellType, and
-# a top-level simplified_labels.tsv giving Simplified and Original. The
-# nine standardised labels are then renamed into the vocabulary
-# simulate_designs.py expects.
+# Loading and label mapping follow 01_make_pseudobulks_GSE217517.R: a
+# per-sample matrix, barcodes and features, a per-sample
+# <sample>_labels.txt with Barcode and cellType, and a top-level
+# simplified_labels.tsv giving Simplified and Original. The nine
+# standardised labels are then renamed into the vocabulary
+# simulate_designs.py expects. The exact lookup matches that script; the
+# fuzzy fallback is reordered so compound labels land correctly (see
+# FUZZY), which changes nothing for labels the exact lookup already hits.
 #
-# Usage:
-#   python3 build_h5ad_GSE217517.py \
-#     --data_dir data/GSE217517_CTSE \
-#     --out      2_outputs/SingleCell_GSE217517.h5ad \
-#     [--inspect]
+# Input is not produced by any pipeline in this repository. The data sit
+# outside the repo and are mounted into the container, e.g.
+#   -v /local/storage/projects/identifiability/data/GSE217517_CTSE:/refs/GSE217517:ro
 #
-# --inspect stops after reporting how every original label mapped, which
-# is worth reading before generating anything: a label that falls through
-# to NA is a compartment silently missing from the titration.
+# Output sits beside the primary reference, so the titration reads both
+# from the same place:
+#   data_local/simulation/SingleCell_GSE217517.h5ad
+#
+# Usage (from the repo root):
+#   python3 scripts/supp_fig/01_build_h5ad_GSE217517.py \
+#     --data_dir /refs/GSE217517 [--inspect]
+#
+# --inspect stops after reporting how every original label mapped. Read
+# it before building: a label that falls through to NA is a compartment
+# silently missing from the titration.
+#
+# Nothing here is random, so no seed is set.
 # ============================================================
 
 import argparse
@@ -35,6 +45,8 @@ import pandas as pd
 import scipy.io
 import scipy.sparse as sp
 import anndata as ad
+
+DEFAULT_OUT = "data_local/simulation/SingleCell_GSE217517.h5ad"
 
 # the nine standardised labels, renamed into the primary reference's
 # vocabulary so simulate_designs.py needs no changes
@@ -65,16 +77,22 @@ EXACT = {
     "Myeloid cells": "monocyte", "Neutrophils": "monocyte",
 }
 
+# First match wins, so order carries meaning. Malignant is tested last
+# because its pattern is the broadest: "Cancer-associated fibroblasts" and
+# "Tumor-associated macrophages" would otherwise be caught by "cancer" and
+# "tumor". Dendritic is tested before plasma so "Plasmacytoid dendritic
+# cells" is not caught by "plasma". T and B cell patterns need word
+# boundaries, because "mast cell" contains "t cell".
 FUZZY = [
-    (r"epithelial|malignant|tumou?r|cancer|neoplastic|hgsc", "malignant"),
+    (r"fibro|stromal|pericyte|mesothelial|smooth muscle|\bcafs?\b", "fibroblast"),
     (r"endothelial", "endothelial"),
-    (r"fibro|stromal|pericyte|mesothelial|smooth muscle|caf", "fibroblast"),
-    (r"t cells|t cell|nk cells|nk cell|\bilc\b", "T_cell"),
-    (r"plasma", "plasma"),
-    (r"b cells|b cell", "B_cell"),
-    (r"\bdc\b|pdc|dendritic|cdc|mdc", "dendritic"),
     (r"mast", "mast"),
+    (r"\bt cells?\b|\bnk cells?\b|\bilc\b", "T_cell"),
+    (r"\bdc\b|pdc|dendritic|plasmacytoid|cdc|mdc", "dendritic"),
+    (r"plasma", "plasma"),
+    (r"\bb cells?\b", "B_cell"),
     (r"monocyte|macrophage|myeloid|neutrophil", "monocyte"),
+    (r"epithelial|malignant|tumou?r|cancer|neoplastic|hgsc", "malignant"),
 ]
 
 
@@ -98,10 +116,12 @@ def map_9(label):
 
 
 def find_one(files, pattern, sample, what):
-    hits = [f for f in files if re.search(pattern, f)]
+    hits = sorted(f for f in files if re.search(pattern, f))
     if not hits:
         print(f"  [SKIP] {sample}: no {what}")
         return None
+    if len(hits) > 1:
+        print(f"  [WARN] {sample}: {len(hits)} {what} files, using {hits[0]}")
     return hits[0]
 
 
@@ -111,21 +131,40 @@ def read_matrix(path):
         return scipy.io.mmread(fh).tocsc()
 
 
+def collapse_duplicate_genes(a):
+    """Sum counts over repeated var_names. Pseudobulks are sums, so summing
+    keeps the per-cell total intact where keeping the first would discard
+    reads. With ENSEMBL ids this rarely triggers; with symbols it does."""
+    g = pd.Series(a.var_names)
+    idx = pd.factorize(g)[0]
+    uniq = pd.Index(pd.unique(g))
+    M = sp.csr_matrix((np.ones(len(idx), dtype=np.float32),
+                       (np.arange(len(idx)), idx)),
+                      shape=(len(idx), len(uniq)))
+    b = ad.AnnData(X=sp.csr_matrix(a.X @ M, dtype=np.float32))
+    b.var_names = uniq
+    return b
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--data_dir", required=True)
-    ap.add_argument("--out", default=None)
+    ap.add_argument("--data_dir", required=True,
+                    help="GSE217517 directory with one subdirectory per sample "
+                         "and simplified_labels.tsv at the top level")
+    ap.add_argument("--out", default=DEFAULT_OUT)
     ap.add_argument("--inspect", action="store_true")
     ap.add_argument("--gene_col", default="ensembl",
                     choices=["ensembl", "symbol"],
                     help="which column of the features file becomes var_names. "
-                         "run_consensusov.R maps from ENSEMBL, and the primary "
-                         "reference is in ENSEMBL, so keeping both in the same "
-                         "identifier space is what makes the two titrations "
-                         "comparable.")
+                         "run_consensusov.R maps from ENSEMBL and the primary "
+                         "reference is in ENSEMBL, so both titrations stay in "
+                         "the same identifier space.")
     args = ap.parse_args()
 
     root = os.path.abspath(args.data_dir)
+    if not os.path.isdir(root):
+        sys.exit(f"Not a directory: {root}. Is the GSE217517 data mounted?")
+
     simp_path = os.path.join(root, "simplified_labels.tsv")
     simplified = {}
     if os.path.exists(simp_path):
@@ -163,6 +202,14 @@ def main():
             print(f"  [SKIP] {s}: labels file needs Barcode and cellType, "
                   f"has {list(labels.columns)}")
             continue
+        # A barcode listed twice would duplicate a row in the merge below and
+        # shift every later label onto the wrong column of the matrix.
+        labels["Barcode"] = labels["Barcode"].astype(str)
+        n_dup = int(labels["Barcode"].duplicated().sum())
+        if n_dup:
+            print(f"  [WARN] {s}: {n_dup:,} repeated barcodes in the labels "
+                  f"file; keeping the first of each")
+            labels = labels.drop_duplicates("Barcode", keep="first")
 
         barcodes = pd.read_csv(os.path.join(sd, bc), header=None)[0].astype(str)
         feats = pd.read_csv(os.path.join(sd, ft), header=None, sep="\t")
@@ -177,10 +224,17 @@ def main():
             print(f"  [SKIP] {s}: matrix is {counts.shape}, "
                   f"{len(barcodes)} barcodes")
             continue
+        if counts.shape[0] != len(genes):
+            print(f"  [SKIP] {s}: matrix has {counts.shape[0]} rows, "
+                  f"{len(genes)} features")
+            continue
 
         m = pd.DataFrame({"cell_id": barcodes}).merge(
-            labels.rename(columns={"Barcode": "cell_id"}),
+            labels[["Barcode", "cellType"]].rename(columns={"Barcode": "cell_id"}),
             on="cell_id", how="left")
+        if len(m) != len(barcodes):
+            sys.exit(f"{s}: label merge changed the row count "
+                     f"({len(barcodes)} -> {len(m)})")
         m["simplified"] = [simplified.get(clean_label(c), clean_label(c))
                            for c in m["cellType"]]
         m["std9"] = [map_9(x) for x in m["simplified"]]
@@ -196,25 +250,14 @@ def main():
             continue
 
         a = ad.AnnData(X=sp.csr_matrix(counts[:, keep].T.astype(np.float32)))
-        # the features file has integer column names, so the Series carries an
-        # integer name that AnnData refuses as an index name
+        # the features file has integer column names, so the Series carries
+        # an integer name that AnnData refuses as an index name
         a.var_names = pd.Index(genes.to_numpy(dtype=str))
-        # gene symbols repeat in these features files, and concat cannot
-        # reindex on a duplicated axis. Collapsing duplicates by summing
-        # their counts keeps the total per cell intact, which matters
-        # because the pseudobulks are sums.
         if a.var_names.duplicated().any():
             n_dup = int(a.var_names.duplicated().sum())
-            g = pd.Series(a.var_names)
-            idx = pd.factorize(g)[0]
-            uniq = pd.Index(pd.unique(g))
-            M = sp.csr_matrix(
-                (np.ones(len(idx)), (np.arange(len(idx)), idx)),
-                shape=(len(idx), len(uniq)))
-            a = ad.AnnData(X=sp.csr_matrix(a.X @ M))
-            a.var_names = uniq
-            print(f"    collapsed {n_dup:,} duplicate gene symbols "
-                  f"-> {len(uniq):,} genes")
+            a = collapse_duplicate_genes(a)
+            print(f"    collapsed {n_dup:,} duplicate gene ids "
+                  f"-> {a.n_vars:,} genes")
         a.obs_names = pd.Index([f"{s}|{b}" for b in barcodes[keep]])
         a.obs["labels"] = [STD_TO_BUDDI[v] for v in m.loc[keep, "std9"]]
         a.obs["patient_id"] = s
@@ -232,7 +275,7 @@ def main():
     unmapped = aud[aud["std9"].isna()]
     if len(unmapped):
         print("\n[WARN] unmapped labels, these cells are dropped:")
-        print(unmapped.groupby("cellType")["n"].sum().to_string())
+        print(unmapped.groupby("cellType", dropna=False)["n"].sum().to_string())
 
     n_all = int(aud["n"].sum())
     n_mapped = int(aud.loc[aud["std9"].notna(), "n"].sum())
@@ -241,17 +284,15 @@ def main():
 
     if args.inspect:
         return
-    if args.out is None:
-        sys.exit("--out is required unless --inspect is given")
     if not blocks:
         sys.exit("No sample produced usable cells.")
 
-    # var_names differ between samples only if the features files do; an
-    # outer join would introduce zeros that are not measurements, so an
-    # inner join is used and the loss is reported
+    # An outer join would fill genes missing from a sample with zeros that
+    # are not measurements, so the join is inner and the loss is reported.
     adata = ad.concat(blocks, join="inner", index_unique=None)
+    n_union = len(set().union(*[set(b.var_names) for b in blocks]))
     print(f"\n[MERGE] {adata.n_obs:,} cells x {adata.n_vars:,} genes "
-          f"(genes shared by all samples, as {args.gene_col})")
+          f"shared by all samples, of {n_union:,} in any ({args.gene_col})")
     looks_ensembl = str(adata.var_names[0]).upper().startswith("ENSG")
     if args.gene_col == "ensembl" and not looks_ensembl:
         print(f"[WARN] var_names look like '{adata.var_names[0]}', not ENSEMBL "
