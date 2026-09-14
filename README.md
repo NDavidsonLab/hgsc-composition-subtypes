@@ -7,13 +7,68 @@ fixed moves the label.
 
 ## Layout
 
+    docker/           the image everything runs in
     reference/        GSE180661, fetched and split once for both pipelines
     simulation/       pseudobulk tumors of known composition
     deconvolution/    ten primary cohorts, deconvolved and subtyped
     scripts/          figures, one directory per figure
     results/          panels and the tables behind them
     data_local/       inputs and intermediates (not in version control)
-    docs/             notes, and superseded code kept for the record
+
+Each directory has its own README covering what it does and what it
+needs.
+
+## Before you start
+
+**The container.** Build it once, from the repository root:
+
+    docker build -t biohpc_slt97/instaprism_updated:2026-09-14 \
+      -f docker/Dockerfile .
+
+Twenty to forty minutes. It carries R 4.5.2, Bioconductor 3.22,
+InstaPrism, consensusOV and everything the figure scripts need;
+`docker/packages.csv` records the exact version of each. See
+`docker/README.md` for what it contains and why.
+
+Then start it:
+
+    docker run --rm -it \
+      --user $(id -u):$(id -g) \
+      -e HOME=/work/.dockerhome \
+      -v <your clone>:/work \
+      -v <your Schildkraut directory>:/data/Schildkraut:ro \
+      -w /work \
+      biohpc_slt97/instaprism_updated:2026-09-14 bash
+
+The second mount is only needed for the Schildkraut cohort. `HOME` has
+to point somewhere writable inside the container, which is why it is set
+to a directory inside the mounted repository.
+
+**Three files you have to obtain.** Everything else downloads.
+
+*Schildkraut RNA-seq*, controlled access through dbGaP under accession
+phs002262.v3.p1. Two SummarizedExperiment objects, one per self-reported
+race group. Request them, keep them outside the repository, and mount
+them at `/data/Schildkraut` as above; `nonpublic_paths` in
+`deconvolution/config.yml` points at that mount.
+
+*Schildkraut clinical data*, `tissuegrant_epidata_07212023.csv`, which
+carries survival, stage and age. Figure 5's survival panels read it.
+Comes with the dbGaP request.
+
+*The expanded reference*,
+`instaprism_output_Schildkraut_with_adipocytes_Ivich.xlsx`. The
+Schildkraut cohort deconvolved against the fourteen-population reference
+of Ivich et al. (bioRxiv 2026), which combines GSE217517 with adipocytes
+from GSE176171. Provided by those authors rather than derived here.
+Figure 3G and Figure S10 read it.
+
+Put the last two in `data_local/deconvolution/`, which has a README
+saying the same thing.
+
+**Space and time.** About 70 GB, most of it the single-cell matrix.
+Downloading it takes an hour or two and the deconvolution pipeline a few
+hours, so the first three stages are best started and left.
 
 ## Running it
 
@@ -52,8 +107,7 @@ because three of its designs take their background composition from
 `merged_ALL.csv`, using its median and its quantiles. Changing the
 cohort set therefore changes the designs.
 
-**4. The figures.** From the repository root, in order. Figures 3, 4 and
-5 read what the ones before them wrote.
+**4. The figures.** From the repository root.
 
     Rscript scripts/fig1/99_run_Fig1.R results/Fig1_mixture \
       data_local/deconvolution/merged/merged_ALL.csv
@@ -82,68 +136,44 @@ same 5,000-gene feature set rather than selecting its own.
 Each driver checks its inputs and names what is missing, so a wrong
 order fails with an explanation rather than partway through.
 
-## Data you have to obtain
+**5. Supplementary figures and tables.** Each supplementary figure is
+its own script under `scripts/supp_fig`, run separately; the run notes
+in each figure directory say which reads what. The tables are collected
+from what those scripts write:
 
-Most of it downloads. Three things do not.
+    Rscript scripts/supp_table/build_supp_tables.R
 
-**Schildkraut RNA-seq.** Controlled access through dbGaP under accession
-phs002262.v3.p1. Two SummarizedExperiment objects, one per self-reported
-race group. Request them, then point `nonpublic_paths` in
-`deconvolution/config.yml` at your copy. If they are absent the pipeline
-drops that cohort, reports which nine it is running, and continues.
-
-**Schildkraut clinical data**, `tissuegrant_epidata_07212023.csv`, which
-carries survival, stage and age. Figure 5's survival panels read it
-directly. It comes with the dbGaP request.
-
-**The expanded reference**,
-`instaprism_output_Schildkraut_with_adipocytes_Ivich.xlsx`. The
-Schildkraut cohort deconvolved against the fourteen-population reference
-of Ivich et al. (2026) bioRxiv, which combines GSE217517 with adipocytes from
-GSE176171. Provided by those authors rather than derived here. Figure 3G and
-Supp Figure S10 reads it.
-
-Put the last two in `data_local/deconvolution/`.
+Nothing is recomputed there, so a table cannot disagree with the figure
+it came from. Any source that is missing is named at the end rather than
+producing a shorter table quietly.
 
 ## What the nine public cohorts do and do not cover
 
-Without Schildkraut you get 1,590 tumors and every analysis except the
-ones that cohort carries: Figure 3F and 3G, the expanded-reference
-comparison in Figure S10, and the survival analysis, where Schildkraut
-contributes 571 of 1,600 tumors and 445 of the events.
+Without Schildkraut the pipeline runs on nine cohorts and 1,590 tumors,
+and reports which ones it used rather than failing. That covers every
+analysis except the ones that cohort carries: Figure 3F and 3G, the
+expanded-reference comparison in Figure S10, and the survival analysis,
+where Schildkraut contributes 571 of 1,600 tumors and 445 of the events.
 
 The published results use all ten cohorts.
-
-## Environment
-
-Everything runs in one container:
-
-    docker run --rm -it \
-      --user $(id -u):$(id -g) \
-      -e HOME=/work/.dockerhome \
-      -e R_LIBS_USER=/work/.Rlib \
-      -e RETICULATE_PYTHON=/usr/bin/python3 \
-      -v <repo>:/work \
-      -v <path to>/.dockerhome:/work/.dockerhome \
-      -v <path to>/Schildkraut:/data/Schildkraut:ro \
-      -w /work \
-      biohpc_slt97/instaprism_updated:2026-02-12 bash
-
-`HOME` matters more than it looks. `zellkonverter` writes the h5ad
-through basilisk, which builds its own Python environment and ignores
-`RETICULATE_PYTHON`. That environment is cached under `HOME`, so
-pointing `HOME` somewhere new sends it to compile CPython from source.
-Mount the directory that already holds the cache.
 
 ## Reproducibility
 
 Seeded throughout: the chunk shuffle, the design sampling and the PCA
-all use seed 302. The same run twice gives the same numbers.
+all use seed 302, so the same run twice gives the same numbers.
 
-`data_local/` is outside version control. It holds about 70 GB of
-downloaded inputs and intermediates, all of which the pipelines rebuild.
+`docker/packages.csv` records the version of every R package in the
+image, which is what the Methods refer to. Bioconductor resolves
+versions at build time, so the Dockerfile alone does not pin them.
+
+`data_local/` and `results/` are outside version control. Both are
+rebuilt by the pipelines.
 
 ## Notes
+
+Every panel has a companion `.tsv` or `.csv` carrying the values it
+plots, so a number in the paper can be checked without rerunning
+anything.
 
 The figures read one file per design or cohort. Each carries the
 composition every sample was built at or inferred to have, what was
