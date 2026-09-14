@@ -175,8 +175,15 @@ fourteen figures in order. Three flags are worth knowing about:
                           Fig. S5, which takes hours and is skipped by
                           default
 
-Without `--build_gse217517` the run reports that it skipped that row and
-carries on, so Fig. S5 is drawn without it.
+Without `--build_gse217517` the run reports
+
+    [SKIP] 01: GSE217517 row not built; pass --build_gse217517 to build it
+
+and carries on. Figure S5 is then drawn without the independent-reference
+row, so it has fewer bars than the published version. That is the flag,
+not a fault. Passing it reproduces the figure as published and takes
+several hours, since it builds a second single-cell reference from
+GSE217517 and titrates against it.
 
 **6. The supplementary tables.** Collected from what the figures wrote:
 
