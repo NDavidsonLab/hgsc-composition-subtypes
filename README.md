@@ -1,4 +1,4 @@
-# Bulk transcriptomic subtypes in high-grade serous ovarian carcinoma (HGSC) are readouts of tumor cellular composition
+# Bulk transcriptomic subtypes in high-grade serous ovarian carcinoma are readouts of tumor cellular composition
 
 Stephanie Tanis, Manoel Lixandrão, Adriana Ivich, Laurie Grieshober,
 Katherine A. Lawson-Michod, Lindsay J. Collin, Lauren C. Peres,
@@ -56,7 +56,10 @@ The second mount is only needed for the Schildkraut cohort. `HOME` has
 to point somewhere writable inside the container, which is why it is set
 to a directory inside the mounted repository.
 
-**Three files you have to obtain.** Everything else downloads.
+**Four files you have to obtain.** Everything else downloads. All four
+come with the dbGaP request, and all are copied in on the host rather
+than from inside the container, which only sees the repository and the
+Schildkraut mount.
 
 *Schildkraut RNA-seq*, controlled access through dbGaP under accession
 phs002262.v3.p1. Two SummarizedExperiment objects, one per self-reported
@@ -68,6 +71,14 @@ them at `/data/Schildkraut` as above; `nonpublic_paths` in
 carries survival, stage and age. Figure 5's survival panels read it.
 Comes with the dbGaP request.
 
+*The Schildkraut sample manifest*, `schildkraut_samples_final.tsv`,
+which defines the cohort: the 571 samples of the 588 profiled that pass
+that study's QC, with the exclusion flags behind the decision.
+Everything downstream filters against it, and the deconvolution pipeline
+will not run without it. It is built by `make_schildkraut_manifest.R`
+from two supplementary metadata tables that are not in this repository,
+so for now it is supplied rather than derived.
+
 *The expanded reference*,
 `instaprism_output_Schildkraut_with_adipocytes_Ivich.xlsx`. The
 Schildkraut cohort deconvolved against the fourteen-population reference
@@ -75,7 +86,7 @@ of Ivich et al. (bioRxiv 2026), which combines GSE217517 with adipocytes
 from GSE176171. Provided by those authors rather than derived here.
 Figure 3G and Figure S10 read it.
 
-Put the last two in `data_local/deconvolution/`, which has a README
+Put the last three in `data_local/deconvolution/`, which has a README
 saying the same thing.
 
 **Space and time.** About 70 GB, most of it the single-cell matrix.
@@ -161,8 +172,9 @@ producing a shorter table quietly.
 
 ## What the nine public cohorts do and do not cover
 
-Without Schildkraut the pipeline runs on nine cohorts and 1,590 tumors,
-and reports which ones it used rather than failing. That covers every
+Without the two Schildkraut RNA-seq objects the pipeline runs on nine
+cohorts and 1,590 tumors, and reports which ones it used rather than
+failing. The sample manifest is only needed when that cohort is present. That covers every
 analysis except the ones that cohort carries: Figure 3F and 3G, the
 expanded-reference comparison in Figure S10, and the survival analysis,
 where Schildkraut contributes 571 of 1,600 tumors and 445 of the events.
