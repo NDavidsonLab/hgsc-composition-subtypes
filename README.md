@@ -1,9 +1,16 @@
-# Cellular composition and the transcriptomic subtypes of HGSC
+# Transcriptomic subtypes in high-grade serous ovarian cancer are driven by tumor cellular composition
 
-Code for the paper. Two claims and the analyses behind them: that the
-consensusOV subtype labels track how much of each cell type a tumor
-contains, and that setting composition while holding the malignant cells
-fixed moves the label.
+Stephanie Tanis, Manoel Lixandrão, Adriana Ivich, Laurie Grieshober,
+Katherine A. Lawson-Michod, Lindsay J. Collin, Lauren C. Peres,
+Lucas A. Salas, Jeffrey R. Marks, Benjamin G. Bitler, Casey S. Greene,
+Joellen M. Schildkraut, Jennifer Anne Doherty, Natalie R. Davidson
+
+Preprint: [bioRxiv 2026.04.16.719000](https://doi.org/10.64898/2026.04.16.719000)
+
+Code and analysis for the paper. Two claims and the analyses behind
+them: that the consensusOV subtype labels track how much of each cell
+type a tumor contains, and that setting composition while holding the
+malignant cells fixed moves the label.
 
 ## Layout
 
