@@ -16,6 +16,8 @@ to.
                           This is the one the Methods cite and the one to
                           run.
 
+    packages.csv          every R package in the image and its version
+
 ## Getting the image
 
 Either build it:
@@ -23,10 +25,10 @@ Either build it:
     cd <repo root>
     docker build -t biohpc_slt97/instaprism_updated:2026-09-14 -f docker/Dockerfile .
 
-Twenty to forty minutes, most of it the Python environment zellkonverter
-needs. Docker caches each step, so a package that fails is a one-line fix
-and a fast rebuild. Building the base image first is only necessary if
-you do not already have it; `docker images` will say.
+Twenty to forty minutes, most of it the Python environment. Docker
+caches each step, so a package that fails is a one-line fix and a fast
+rebuild. Building the base image first is only necessary if you do not
+already have it; `docker images` will say.
 
 Or load a saved copy, if one has been shared with you:
 
@@ -43,14 +45,37 @@ classification step.
 **ggrepel, cowplot, patchwork and metafor**, used across the figure
 scripts.
 
-**The zellkonverter Python environment**, built here rather than on first
-use. zellkonverter writes the h5ad through basilisk, which builds its own
-environment and ignores `RETICULATE_PYTHON`. Left to itself on a machine
-that has never run it, that means compiling CPython from source in the
-middle of a pipeline run.
+**The Python environment zellkonverter needs**, built here rather than on
+first use, which is the part worth explaining.
 
-The build ends with a check that every package the pipelines need is
-present, so a failed install stops the build rather than a run.
+`zellkonverter` writes the h5ad that the simulation designs are built
+from. It does that through `basilisk`, which builds its own isolated
+Python environment and ignores `RETICULATE_PYTHON`. Left to itself on a
+machine that has never run it, that means installing pyenv and compiling
+CPython from source in the middle of a pipeline run, which takes about an
+hour and produces no useful output.
+
+Building it during the image build avoids that, but three things have to
+happen afterward or the environment is unusable by anyone but root:
+
+  The lock files basilisk leaves behind are removed. They are created
+  during the build, owned by root and mode 600, and basilisk will not
+  proceed past them however the directory permissions are set. The
+  symptom is `Cannot open lock file: Permission denied`.
+
+  The environment tree is made readable and traversable by everyone.
+  The container runs as the calling user rather than root, and
+  root-owned directories inside the environment stop the run.
+
+  `/root/.pyenv` is made readable. basilisk builds the environment as a
+  virtualenv whose interpreter symlinks into root's home, so without
+  this the symlink resolves to nothing and the run fails with
+  `Specified version of python ... does not exist` even though the file
+  is plainly there.
+
+The build ends with two checks: that every package the pipelines need is
+present, and that every directory in the environment is traversable by a
+non-root user. Either failing stops the build rather than a run.
 
 ## Running
 
@@ -76,17 +101,18 @@ it stays wherever you keep it and `nonpublic_paths` in
 deconvolution pipeline runs on the nine public cohorts and reports which
 ones it used.
 
+Nothing else needs to be mounted. The container sees only the repository
+and that directory, so anything you have to copy in is copied on the
+host.
+
 ## Recording versions
 
-Two files worth regenerating whenever the image changes, since the
-Methods cite specific versions:
+`packages.csv` lists every R package in the image and its version. It is
+what the Methods refer to, because Bioconductor resolves versions at
+build time and the Dockerfile alone does not pin them.
+
+Regenerate it whenever the image changes:
 
     docker run --rm biohpc_slt97/instaprism_updated:2026-09-14 \
-      R -e 'sessionInfo()' > docker/sessionInfo.txt
-
-    docker run --rm biohpc_slt97/instaprism_updated:2026-09-14 \
-      R -e 'write.csv(installed.packages()[, c("Package","Version")], "", row.names = FALSE)' \
+      Rscript -e 'write.csv(installed.packages()[, c("Package","Version")], "", row.names = FALSE)' \
       > docker/packages.csv
-
-Those pin every version regardless of what the Dockerfiles say, which
-matters because Bioconductor resolves versions at build time.
