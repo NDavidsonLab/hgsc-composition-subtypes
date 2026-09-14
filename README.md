@@ -159,16 +159,33 @@ same 5,000-gene feature set rather than selecting its own.
 Each driver checks its inputs and names what is missing, so a wrong
 order fails with an explanation rather than partway through.
 
-**5. Supplementary figures and tables.** Each supplementary figure is
-its own script under `scripts/supp_fig`, run separately; the run notes
-in each figure directory say which reads what. The tables are collected
-from what those scripts write:
+**5. The supplementary figures.** One driver, in the same shape as the
+figure drivers above.
+
+    Rscript scripts/supp_fig/99_run_SuppFigs.R
+
+It checks its inputs first and names anything missing, then runs the
+fourteen figures in order. Three flags are worth knowing about:
+
+    --only 1,4,5          plot only these figures, and only the prep
+                          steps they need
+    --force               rerun the two preparation steps even if their
+                          outputs are current
+    --build_gse217517     build the independent-reference comparison in
+                          Fig. S5, which takes hours and is skipped by
+                          default
+
+Without `--build_gse217517` the run reports that it skipped that row and
+carries on, so Fig. S5 is drawn without it.
+
+**6. The supplementary tables.** Collected from what the figures wrote:
 
     Rscript scripts/supp_table/build_supp_tables.R
 
 Nothing is recomputed there, so a table cannot disagree with the figure
 it came from. Any source that is missing is named at the end rather than
-producing a shorter table quietly.
+producing a shorter table quietly, which makes the run double as a check
+that every supplementary figure has been made.
 
 ## What the nine public cohorts do and do not cover
 
