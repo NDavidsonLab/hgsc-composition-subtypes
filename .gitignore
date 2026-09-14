@@ -36,3 +36,19 @@ tmp_*/
 
 # vendored external code, cloned rather than committed
 docs/archive/buddi/docs/archive/
+
+# data_local and results are not tracked. Their READMEs are, because
+# they say what belongs in each directory and are what makes the
+# directories exist on a fresh clone. Everything else in them stays
+# ignored, including the 30 GB matrix.
+!data_local/deconvolution/README.md
+!data_local/GSE180661/README.md
+!results/README.md
+
+# data_local and results are not tracked. Their READMEs are, because
+# they say what belongs in each directory and are what makes the
+# directories exist on a fresh clone. Everything else in them stays
+# ignored, including the 30 GB matrix.
+!data_local/deconvolution/README.md
+!data_local/GSE180661/README.md
+!results/README.md
