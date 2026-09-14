@@ -35,4 +35,4 @@ tmp_*/
 **/.RDataTmp*
 
 # vendored external code, cloned rather than committed
-docs/archive/buddi/
+docs/archive/buddi/docs/archive/
