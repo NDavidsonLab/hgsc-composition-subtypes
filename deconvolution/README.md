@@ -32,7 +32,8 @@ shared gene list.
 **Proportions.** InstaPrism per cohort, against its built-in HGSC
 reference restricted to the genes shared with that cohort.
 
-**Merge.** The two joined per cohort, then stacked.
+**Merge.** The two joined per cohort, then stacked, with the Schildkraut
+cohort filtered to its QC-passing samples.
 
 ## What it needs first
 
@@ -46,20 +47,36 @@ curatedOvarianData, two from GEO as series matrices or raw archives, and
 TCGA on both platforms.
 
 **Schildkraut is not.** It is controlled access through dbGaP under
-accession phs002262.v3.p1, and cannot be redistributed. Request it, then
-point `nonpublic_paths` in `config.yml` at your copy:
+accession phs002262.v3.p1, and cannot be redistributed. Three things
+come with that request.
+
+The two RNA-seq objects, one per self-reported race group. Keep them
+outside the repository and mount them read-only:
+
+    -v /path/to/your/Schildkraut:/data/Schildkraut:ro
+
+then point `nonpublic_paths` in `config.yml` at the mount:
 
     nonpublic_paths:
-        SCHILDKRAUT_white_rds: "/data/Schildkraut/rna_seq_salmon_gene_quant_full_annotated.RDS"
-        SCHILDKRAUT_black_rds: "/data/Schildkraut/rna_seq_full_salmon_gene_quant_full_annotated.RDS"
+      SCHILDKRAUT_white_rds: "/data/Schildkraut/rna_seq_salmon_gene_quant_full_annotated.RDS"
+      SCHILDKRAUT_black_rds: "/data/Schildkraut/rna_seq_full_salmon_gene_quant_full_annotated.RDS"
 
-Without those files the pipeline drops Schildkraut and reports which
-cohorts it is running, rather than failing. That is what someone cloning
-this repository gets: nine cohorts, 1,590 tumors, and every analysis in
-the paper except the ones Schildkraut carries. Those are Figure 3F and
-3G, the expanded-reference comparison in Figure S10, and the survival
-analysis, where Schildkraut contributes 571 of the 1,600 tumors and 445
-of the events.
+And `schildkraut_samples_final.tsv`, which goes in
+`../data_local/deconvolution/`. It defines the cohort: the 571 samples
+of the 588 profiled that pass that study's QC pipeline, with the
+exclusion flags behind the decision. `make_merged_ALL.R` filters against
+it, which is where 571 comes from, and the pipeline will not run without
+it. It is built by `make_schildkraut_manifest.R` from two supplementary
+metadata tables that are not in this repository, so for now it is
+supplied rather than derived.
+
+Without the two RNA-seq objects the pipeline drops Schildkraut and
+reports which cohorts it is running, rather than failing. That is what
+someone without dbGaP access gets: nine cohorts, 1,590 tumors, and every
+analysis in the paper except the ones Schildkraut carries. Those are
+Figure 3F and 3G, the expanded-reference comparison in Figure S10, and
+the survival analysis, where Schildkraut contributes 571 of the 1,600
+tumors and 445 of the events.
 
 The published results use all ten.
 
@@ -102,4 +119,7 @@ without re-running deconvolution, which takes hours.
       run_consensusOV_local.R               subtype calls
       instamake_inbuilt.R                   InstaPrism proportions
       merge_consensus_instaprism.R          the two joined, per cohort
-      make_merged_ALL.R                     all cohorts stacked
+      stack_merged.R                        all cohorts stacked
+      make_merged_ALL.R                     the Schildkraut manifest applied
+      make_schildkraut_manifest.R           builds that manifest, when its
+                                            source tables are available
