@@ -52,3 +52,7 @@ docs/archive/buddi/docs/archive/
 !data_local/deconvolution/README.md
 !data_local/GSE180661/README.md
 !results/README.md
+
+# basilisk builds its Python environment here when the image's copy
+# is not usable; see docker/README.md
+.basilisk/
