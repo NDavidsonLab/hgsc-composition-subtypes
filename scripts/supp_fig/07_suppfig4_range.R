@@ -20,8 +20,15 @@
 #      against the inferred proportion in the primary cohorts
 #   B  the same comparison as a ratio of medians
 #   C  deconvolution recovery against known proportions: fitted slope per
-#      compartment, with 1.0 marked
+#      compartment, with 1.0 marked, and each compartment's slope and R2
+#      printed to the right of the panel
 #   D  the recovery scatter itself, one panel per compartment
+#
+# A, B and C are placed side by side and share their rows, so all three
+# use the same compartment order (CT_ORDER) and the same panel height,
+# and only A carries the compartment names. B and C are saved with a
+# fixed panel size, so dropping their y-axis labels narrows the canvas
+# rather than stretching the panel.
 #
 # Recovery (C, D) is read from 03_deconvolution_recovery.R, run on
 # titration_all by default. The titration is the right design for this
@@ -97,6 +104,39 @@ fill_of <- function(x) {
   v <- celltype_colors[[as.character(x)]]
   if (is.null(v) || is.na(v)) "grey60" else v
 }
+
+# Panel size a plot would get on a w x h inch canvas: the canvas minus
+# everything that is not the panel (axis text, margins, legend).
+measure_panel <- function(p, w, h) {
+  pdf(NULL); on.exit(dev.off())
+  gt <- ggplotGrob(p)
+  wn <- grid::unitType(gt$widths) == "null"
+  hn <- grid::unitType(gt$heights) == "null"
+  c(w = w - sum(grid::convertWidth(gt$widths[!wn], "in", valueOnly = TRUE)),
+    h = h - sum(grid::convertHeight(gt$heights[!hn], "in", valueOnly = TRUE)))
+}
+
+# Save with the panel fixed at a given size; the canvas is whatever that
+# panel plus the plot's own axis text and margins needs.
+save_fixed_panel <- function(p, name, panel, out_dir) {
+  pdf(NULL)
+  gt <- ggplotGrob(p)
+  wn <- grid::unitType(gt$widths) == "null"
+  hn <- grid::unitType(gt$heights) == "null"
+  gt$widths[wn]  <- unit(panel[["w"]], "in")
+  gt$heights[hn] <- unit(panel[["h"]], "in")
+  W <- sum(grid::convertWidth(gt$widths, "in", valueOnly = TRUE))
+  H <- sum(grid::convertHeight(gt$heights, "in", valueOnly = TRUE))
+  dev.off()
+  f <- file.path(out_dir, paste0(name, ".png"))
+  ggsave(f, gt, width = W, height = H, units = "in", dpi = 300,
+         limitsize = FALSE)
+  message(sprintf("[SAVE] %s  (%.2f x %.2f in, panel %.2f x %.2f in)",
+                  f, W, H, panel[["w"]], panel[["h"]]))
+}
+
+# y axis off, for the panels that sit to the right of A
+no_y <- theme(axis.text.y = element_blank(), axis.ticks.y = element_blank())
 
 # ------------------------------------------------------------
 # Counted composition, reconstituted tumours
@@ -213,8 +253,30 @@ pB <- ggplot(rat, aes(ratio, ct, fill = ct)) +
   theme(axis.text.y = element_text(size = 56, colour = INK)) +
   labs(x = NULL, y = NULL)
 
-save_png(pA, "SuppFig4A", 15.0, 12.5, out_dir)
-save_png(pB, "SuppFig4B", 13.0, 11.0, out_dir)
+# A is drawn without its legend, so A, B and C stand at the same height.
+# The panel keeps the size it had with the legend; only the canvas gets
+# shorter. The legend is saved on its own for placing in the assembly.
+panel_A <- measure_panel(pA, 15.0, 12.5)
+save_fixed_panel(pA + theme(legend.position = "none"), "SuppFig4A",
+                 panel_A, out_dir)
+
+local({
+  pdf(NULL); on.exit(dev.off())
+  gt  <- ggplotGrob(pA)
+  # "guide-box-top" in ggplot2 >= 3.5, "guide-box" before it
+  leg <- gt$grobs[[which(gt$layout$name %in% c("guide-box-top", "guide-box"))[1]]]
+  W <- grid::convertWidth(sum(leg$widths),  "in", valueOnly = TRUE)
+  H <- grid::convertHeight(sum(leg$heights), "in", valueOnly = TRUE)
+  f <- file.path(out_dir, "SuppFig4A_legend.png")
+  ggsave(f, leg, width = W + 0.2, height = H + 0.2, units = "in", dpi = 300,
+         limitsize = FALSE, bg = "white")
+  message(sprintf("[SAVE] %s", f))
+})
+
+# A sets the shared panel height; B keeps its own panel width
+panel_B <- measure_panel(pB, 13.0, 11.0)
+panel_B[["h"]] <- panel_A[["h"]]
+save_fixed_panel(pB + no_y, "SuppFig4B", panel_B, out_dir)
 
 # ------------------------------------------------------------
 # C and D: deconvolution recovery, from 03_deconvolution_recovery.R
@@ -250,8 +312,9 @@ message("[RECOVERY] ", length(unique(rec_long$sample)), " mixtures across ",
         nrow(rec_fits), " compartments")
 
 rec_fits <- rec_fits %>%
-  mutate(ct = factor(ct, levels = ct[order(slope)]),
-         lab = sprintf("R\u00B2 %.3f", r2))
+  # same row order as A and B, so the three panels line up side by side
+  mutate(ct = factor(ct, levels = intersect(CT_ORDER, ct)),
+         lab = sprintf("slope %.2f, R\u00B2 %.3f", slope, r2))
 rec_fits$fill <- vapply(as.character(rec_fits$ct), fill_of, character(1))
 
 cat("\n=== DECONVOLUTION RECOVERY AGAINST KNOWN PROPORTIONS ===\n")
@@ -260,23 +323,33 @@ print(as.data.frame(rec_fits %>%
                   r2 = round(r2, 4), rho = round(rho, 3))), row.names = FALSE)
 save_tsv(rec_fits %>% select(-fill, -lab), "SuppFig4C_recovery_fits", out_dir)
 
+# Labels sit outside the panel, to its right, so they never overlap the
+# points or the parity line. The panel keeps its size and x range; the
+# canvas is widened by exactly the room the labels need (LAB_IN). Raise
+# LAB_IN if the longest label is clipped, lower it if there is spare white.
+LAB_IN <- 8.5
+
 pC <- ggplot(rec_fits, aes(slope, ct, fill = fill)) +
   geom_vline(xintercept = 1, linetype = "dashed", colour = "grey55",
              linewidth = 1.6) +
   geom_point(shape = 21, colour = "black", stroke = 1.0, size = 15) +
-  # each label sits the same distance to the right of its own point; the
-  # right-hand expansion is what keeps the furthest one on the panel
-  geom_text(aes(label = lab), hjust = 0, nudge_x = 0.035,
+  geom_text(aes(x = Inf, label = lab), hjust = -0.04,
             size = 18, colour = INK) +
   scale_fill_identity() +
   scale_x_continuous(expand = expansion(mult = c(0.15, 0.55))) +
+  coord_cartesian(clip = "off") +
   base_theme() +
-  theme(axis.text.y = element_text(size = 56, colour = INK)) +
+  theme(axis.text.y = element_text(size = 56, colour = INK),
+        plot.margin = margin(12, LAB_IN * 72, 12, 50)) +
   labs(x = NULL, y = NULL)
 
 rec_long$fill <- vapply(rec_long$ct, fill_of, character(1))
 rec_long$ct <- factor(rec_long$ct, levels = levels(rec_fits$ct))
 
+# Every compartment was titrated over 0 to 1, so the panels share fixed
+# 0-1 axes with three ticks; free scales gave each panel its own breaks,
+# which collided at this size.
+lab_01 <- label_number(accuracy = 0.1, drop0trailing = TRUE)
 pD <- ggplot(rec_long, aes(true, inferred)) +
   geom_abline(slope = 1, intercept = 0, linetype = "dashed",
               colour = "grey55", linewidth = 1.2) +
@@ -285,10 +358,18 @@ pD <- ggplot(rec_long, aes(true, inferred)) +
   geom_smooth(method = "lm", formula = y ~ x, se = FALSE, colour = "black",
               linewidth = 1.2) +
   scale_fill_identity() +
-  facet_wrap(~ ct, nrow = 3, scales = "free") +
-  base_theme(base = 44) +
-  theme(aspect.ratio = 1) +
+  scale_x_continuous(limits = c(0, 1), breaks = c(0, 0.5, 1), labels = lab_01) +
+  scale_y_continuous(limits = c(0, 1.1), breaks = c(0, 0.5, 1), labels = lab_01) +
+  facet_wrap(~ ct, nrow = 3) +
+  base_theme(base = 40) +
+  theme(aspect.ratio = 1,
+        strip.text = element_text(size = 40, colour = INK,
+                                  margin = margin(2, 4, 10, 4))) +
   labs(x = NULL, y = NULL)
 
-save_png(pC, "SuppFig4C", 14.0, 11.0, out_dir)
-save_png(pD, "SuppFig4D", 14.0, 13.0, out_dir)
+# C keeps the panel width it had with its y labels, and A's panel height
+panel_C <- measure_panel(pC, 14.0 + LAB_IN - 60 / 72, 11.0)
+panel_C[["h"]] <- panel_A[["h"]]
+save_fixed_panel(pC + no_y, "SuppFig4C", panel_C, out_dir)
+
+save_png(pD, "SuppFig4D", 20.0, 20.0, out_dir)

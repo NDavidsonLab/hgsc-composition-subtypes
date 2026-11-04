@@ -56,3 +56,4 @@ docs/archive/buddi/docs/archive/
 # basilisk builds its Python environment here when the image's copy
 # is not usable; see docker/README.md
 .basilisk/
+logs/

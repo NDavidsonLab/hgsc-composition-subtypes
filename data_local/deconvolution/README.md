@@ -6,7 +6,7 @@ redistributed.
 
 ## What you have to put here
 
-Two files. Both come with the dbGaP request for the Schildkraut cohort
+Three files. The first two come with the dbGaP request for the Schildkraut cohort
 (phs002262.v3.p1); neither can be downloaded.
 
     tissuegrant_epidata_07212023.csv
@@ -18,6 +18,17 @@ Two files. Both come with the dbGaP request for the Schildkraut cohort
         population reference of Ivich et al., which combines GSE217517
         with adipocytes from GSE176171. Provided by those authors
         rather than derived here. Figure 3G and Figure S10 read it.
+    
+    schildkraut_samples_final.tsv
+        The 571 samples of the 588 profiled that pass the Schildkraut
+        QC pipeline, with the exclusion flags behind that decision. It
+        defines the cohort: everything downstream filters against it,
+        which is where 571 comes from.
+
+        Built by make_schildkraut_manifest.R from two supplementary
+        metadata tables that are not in this repository, so for now it
+        is supplied rather than derived. It comes with the dbGaP
+        request.
 
 The two Schildkraut RNA-seq objects are not put here. Controlled-access
 data should not sit inside the repository, even in a gitignored
@@ -42,9 +53,3 @@ reports which ones it used.
     deconvolution_output/    InstaPrism proportions per cohort
     merged/merged_ALL.csv    the one file every figure reads
     master_gene_list.tsv     the gene set every cohort is put on
-
-    schildkraut_samples_final.tsv
-        The 571 samples that pass QC, out of the 588 profiled. Built by
-        make_schildkraut_manifest.R from two supplementary metadata
-        tables that are not currently in this repository, so for now
-        this file is carried rather than derived.

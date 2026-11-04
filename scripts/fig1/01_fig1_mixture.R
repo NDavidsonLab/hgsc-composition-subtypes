@@ -436,10 +436,17 @@ p1C <- ggplot(a2_both, aes(proportion, prob)) +
               linetype = "dashed", linewidth = 1.6) +
   geom_point(aes(fill = fill_group), shape = 21, colour = INK,
              stroke = 0.7, size = 12.0, alpha = 0.9) +
-  geom_label(data = a2_both_stats, inherit.aes = FALSE,
+    # Bold only where R2 > 0.195, the convention used in every figure.
+  # Labels below the threshold are drawn plain and grey, as in Fig. S2.
+  geom_label(data = a2_both_stats %>% filter(r2 > 0.195), inherit.aes = FALSE,
              aes(x = Inf, y = Inf, label = lab),
              hjust = 1.05, vjust = 1.15, size = 20, colour = INK,
              fontface = "bold", fill = "white", alpha = 0.85,
+             label.size = 0) +
+  geom_label(data = a2_both_stats %>% filter(r2 <= 0.195), inherit.aes = FALSE,
+             aes(x = Inf, y = Inf, label = lab),
+             hjust = 1.05, vjust = 1.15, size = 20, colour = "grey45",
+             fontface = "plain", fill = "white", alpha = 0.85,
              label.size = 0) +
   scale_fill_manual(values = COMPARTMENT_COLS, guide = "none") +
   # Rows are the compartment, columns the build. The compartment strip

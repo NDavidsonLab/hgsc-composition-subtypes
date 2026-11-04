@@ -40,7 +40,8 @@
 #
 # Usage:
 #   Rscript build_supp_tables.R \
-#     [--results results] [--surv results/Fig5_prediction/survival] \
+#     [--results results/supp_fig] [--surv results/Fig5_prediction/survival] \
+#     [--pca results/Fig4_PCA_expression] [--fig5 results/Fig5_prediction] \
 #     [--merged data_local/deconvolution/merged/merged_ALL.csv] \
 #     [--designs data_local/simulation] \
 #     [--out results/supp_tables]
@@ -55,7 +56,10 @@ opt <- function(n, d) {
   i <- which(args == paste0("--", n))
   if (length(i) && i[1] + 1 <= length(args)) args[i[1] + 1] else d
 }
-res_dir  <- opt("results", "results")
+# the supplementary-figure tables live in results/supp_fig, not results/
+res_dir  <- opt("results", "results/supp_fig")
+pca_dir  <- opt("pca", "results/Fig4_PCA_expression")
+fig5_dir <- opt("fig5", "results/Fig5_prediction")
 surv_dir <- opt("surv", "results/Fig5_prediction/survival")
 merged_f <- opt("merged", "data_local/deconvolution/merged/merged_ALL.csv")
 design_d <- opt("designs", "data_local/simulation")
@@ -105,6 +109,7 @@ write_table <- function(d, number, title) {
 # adjustment set each cohort's Cox model uses.
 # ------------------------------------------------------------
 COHORT_DISPLAY <- c("TCGA_microarray" = "TCGA (array)",
+                    "E_MTAB_386" = "E.MTAB.386",
                     "TCGA.RNASeqV2_eset" = "TCGA (RNA-seq)",
                     "TCGA_RNASeqV2" = "TCGA (RNA-seq)")
 display_cohort <- function(x) {
@@ -160,6 +165,16 @@ if (!is.null(mm) && "dataset" %in% names(mm)) {
         adj[, adjustment := gsub("stage_b", "stage", adjustment)]
         adj <- unique(adj)
         s0 <- merge(s0, adj, by = "cohort", all.x = TRUE)
+        # tumors and deaths the Cox models actually used, after dropping
+        # tumors missing a covariate; these sum to the 1,585 and 963 in
+        # the text, where n_with_survival counts every annotated tumor
+        pf2 <- as.data.table(fread(pf))
+        if (all(c("dataset", "model", "n", "events") %in% names(pf2))) {
+          used <- unique(pf2[model == "Subtype",
+                             .(cohort = display_cohort(dataset),
+                               n_in_cox = n, deaths_in_cox = events)])
+          s0 <- merge(s0, used, by = "cohort", all.x = TRUE)
+        }
       }
     }
     if ("adjustment" %in% names(s0))
@@ -169,9 +184,23 @@ if (!is.null(mm) && "dataset" %in% names(mm)) {
                                 "survival annotation for Table S1", sj))
   }
 
+  # tumors entering the analyses that need one profile per patient: the
+  # 226 TCGA patients on both platforms are kept once, by RNA-seq, so only
+  # the array count changes (2,161 profiles -> 1,935 unique tumors)
+  dd <- rd(file.path(pca_dir, "pca_dropped_duplicate_samples.tsv"),
+           "dropped duplicate profiles (Table S1)")
+  s0[, n_unique_tumors := n_tumors]
+  if (!is.null(dd) && "dataset" %in% names(dd)) {
+    drop_n <- dd[, .(n_dropped = .N), by = .(cohort = display_cohort(dataset))]
+    s0 <- merge(s0, drop_n, by = "cohort", all.x = TRUE)
+    s0[!is.na(n_dropped), n_unique_tumors := n_tumors - n_dropped]
+    s0[, n_dropped := NULL]
+  }
+
   s0[, platform := unname(PLATFORM[cohort])]
-  setcolorder(s0, c("cohort", "platform",
-                    setdiff(names(s0), c("cohort", "platform"))))
+  setcolorder(s0, c("cohort", "platform", "n_tumors", "n_unique_tumors",
+                    setdiff(names(s0), c("cohort", "platform", "n_tumors",
+                                         "n_unique_tumors"))))
   setorderv(s0, "n_tumors", -1)
   write_table(s0, "1", "Cohort characteristics")
 }
@@ -187,7 +216,12 @@ design_rows <- list()
 DESIGNS <- c("native" = "Whole tumor (Fig. 1)",
              "epithelial" = "Epithelial cells only (Fig. 1)",
              "titration_all" = "Titration (Fig. 2B, 2C)",
-             "specificity_q50" = "Donor identity (Fig. 2D)",
+             "titration_q25_all" = "Titration, 25th percentile epithelial background (Fig. S5)",
+             "titration_q50_all" = "Titration, median epithelial background (Fig. S5)",
+             "titration_q75_all" = "Titration, 75th percentile epithelial background (Fig. S5)",
+             "titration_gse217517" = "Titration, GSE217517 reference (Fig. S5)",
+             "specificity_q50" = "Donor identity, pools equalized (Fig. 2D, S6A)",
+             "specificity_noeq" = "Donor identity, natural depth (Fig. S6A)",
              "site" = "Anatomical site (Fig. 2E)",
              "empirical" = "Empirical composition (Fig. 2G)",
              "baseline" = "Uniform composition (Fig. 2F)")
@@ -195,15 +229,19 @@ for (dn in names(DESIGNS)) {
   f <- file.path(design_d, dn, "metadata_df.csv")
   if (!file.exists(f)) next
   md <- tryCatch(as.data.table(fread(f)), error = function(e) NULL)
-  if (is.null(md) || !("donor" %in% names(md))) next
-  don <- sort(unique(as.character(md$donor)))
+  if (is.null(md)) next
+  # the uniform design draws cells from the whole reference without a
+  # donor label, so it gets a row with the patient columns left empty
+  don <- if ("donor" %in% names(md)) sort(unique(as.character(md$donor))) else character(0)
   row <- data.table(design = unname(DESIGNS[dn]), directory = dn,
-                    n_pseudobulks = nrow(md), n_patients = length(don))
+                    n_pseudobulks = nrow(md),
+                    n_patients = if (length(don)) length(don) else NA_integer_)
   for (cc in c("num_cells", "n_donor_cells", "malignant_frac")) {
     row[[cc]] <- if (cc %in% names(md))
       paste(unique(md[[cc]]), collapse = "; ") else NA_character_
   }
-  row$patients <- paste(sub("^SPECTRUM-OV-", "OV-", don), collapse = "; ")
+  row$patients <- if (length(don))
+    paste(sub("^SPECTRUM-OV-", "OV-", don), collapse = "; ") else "all reference cells"
   design_rows[[length(design_rows) + 1]] <- row
 }
 if (length(design_rows)) {
@@ -230,9 +268,14 @@ assoc <- function(d, label) {
   d
 }
 
+# Fig. 3D and Fig. S7 cite this table for the simulated grids too
 s1 <- rbindlist(list(
   assoc(rd(file.path(res_dir, "SuppFig2_stats.tsv"),
            "associations, reconstituted"), "Reconstituted single-cell tumors"),
+  assoc(rd(file.path(res_dir, "SuppFig7A_stats.tsv"),
+           "associations, simulated uniform"), "Simulated tumors, uniform composition"),
+  assoc(rd(file.path(res_dir, "SuppFig7B_stats.tsv"),
+           "associations, simulated empirical"), "Simulated tumors, empirical composition"),
   assoc(rd(file.path(res_dir, "SuppFig9A_stats.tsv"),
            "associations, primary pooled"), "Primary tumors, all cohorts"),
   assoc(rd(file.path(res_dir, "SuppFig9B_stats.tsv"),
@@ -252,8 +295,9 @@ if (nrow(s1)) {
 # S4 - crossovers, position and stability in one table
 # ------------------------------------------------------------
 cx <- rd(file.path(res_dir, "SuppFig5A_crossovers.tsv"), "crossover positions")
-# the anchor spread is no longer written; S4 reports position only
-sp <- NULL
+# how far each crossover moves across the five titration runs (Fig. S5);
+# fill = TRUE because a switch seen in only some runs can leave a short row
+sp <- rd(file.path(res_dir, "SuppFig5A_anchor_spread.tsv"), "crossover spread across runs")
 if (!is.null(cx)) {
   setnames(cx, "x", "crossover", skip_absent = TRUE)
   setnames(cx, "cell_type", "compartment", skip_absent = TRUE)
@@ -271,8 +315,19 @@ if (!is.null(cx)) {
              paste0("across_runs_", intersect(c("min", "max", "range"),
                                               names(sp2))),
              skip_absent = TRUE)
+    # all = TRUE keeps switches seen only in an anchor run (e.g. fibroblast
+    # DIF -> MES at the 75th percentile), which the base table lacks
     s2 <- merge(s2, sp2, by = intersect(c("compartment", "switch"),
-                                        names(sp2)), all.x = TRUE)
+                                        names(sp2)), all = TRUE)
+  }
+  if ("observed_max" %in% names(s2)) {
+    win <- unique(s2[!is.na(observed_max), .(compartment, om = observed_max)])
+    s2 <- merge(s2, win, by = "compartment", all.x = TRUE)
+    s2[is.na(observed_max), observed_max := om]
+    s2[, om := NULL]
+    s2[is.na(within_range) & !is.na(across_runs_min),
+       within_range := ifelse(across_runs_min <= observed_max,
+                              "yes (anchor run only)", "no (anchor run only)")]
   }
   s2 <- rnd(s2, grep("crossover|observed_max|across_runs", names(s2),
                      value = TRUE))
@@ -311,11 +366,32 @@ if (!is.null(auc)) {
     g[, algorithm := "Multinomial"]
     a <- rbindlist(list(a, g), fill = TRUE)
   }
-  a <- rnd(a, c("mean_auc", "sd_auc"))
-  setcolorder(a, c("algorithm", "features", "subtype", "n_folds",
-                   "mean_auc", "sd_auc"))
-  setorderv(a, c("algorithm", "features", "subtype"))
-  write_table(a, "6", "Leave-one-dataset-out prediction performance")
+  a[, metric := "LODO ROC-AUC, mean across folds"]
+  setnames(a, c("mean_auc", "sd_auc"), c("value", "sd_across_folds"))
+
+  # variance in each subtype probability explained by composition, by
+  # cohort membership alone, and by both (Fig. 5A); the cohort-only value
+  # is cited in the Results from here
+  r2 <- rd(file.path(fig5_dir, "Fig5A_subtypeprob_R2_by_props.tsv"),
+           "variance explained by composition and cohort")
+  if (!is.null(r2)) {
+    rr <- melt(r2[, .(subtype = subtype_prob, n,
+                      Composition = adj_r2_comp,
+                      `Cohort membership` = adj_r2_cohort,
+                      `Composition + cohort` = adj_r2_both)],
+               id.vars = c("subtype", "n"), variable.name = "features",
+               value.name = "value")
+    rr[, `:=`(metric = "Adjusted R2, all 1,935 tumors",
+              algorithm = "Linear regression",
+              features = as.character(features))]
+    a <- rbindlist(list(rr, a), fill = TRUE)
+  }
+  a <- rnd(a, c("value", "sd_across_folds"))
+  setcolorder(a, intersect(c("metric", "algorithm", "features", "subtype",
+                             "n", "n_folds", "value", "sd_across_folds"),
+                           names(a)))
+  setorderv(a, c("metric", "algorithm", "features", "subtype"))
+  write_table(a, "6", "Prediction of subtype from composition")
   fwrite(auc, file.path(data_dir, "DataS1_LODO_AUC_by_fold.csv"))
 }
 
@@ -346,6 +422,15 @@ if (!is.null(loco)) {
   setnames(p2, "k", "n_cohorts", skip_absent = TRUE)
   parts[[length(parts) + 1]] <- p2
 }
+strat <- rd(file.path(res_dir, "SuppFig14E_stratified.tsv"),
+            "cohort-stratified single model")
+if (!is.null(strat)) {
+  k <- intersect(c("model", "term", "n", "events", "HR", "lo", "hi"), names(strat))
+  p3 <- strat[, ..k]
+  p3[, estimate := "Single model, stratified by cohort, stage and age"]
+  p3[, cohort_omitted := NA_character_]
+  parts[[length(parts) + 1]] <- p3
+}
 if (length(parts)) {
   s5 <- rbindlist(parts, fill = TRUE)
   s5 <- rnd(s5, c("HR", "lo", "hi", "I2", "tau2"))
@@ -369,6 +454,15 @@ if (!is.null(s6)) {
                       "p"), names(s6))
   s6 <- s6[, ..keep]
   setnames(s6, "term_label", "term", skip_absent = TRUE)
+  sph <- rd(file.path(res_dir, "SuppFig14E_ph_tests.tsv"),
+            "proportional hazards, stratified model")
+  if (!is.null(sph)) {
+    sph <- sph[!is.na(term) & nzchar(as.character(term))]
+    setnames(sph, "p_value", "p", skip_absent = TRUE)
+    sph[, cohort := paste0("Stratified model (", model, ")")]
+    k <- intersect(c("cohort", "term", "chisq", "df", "p"), names(sph))
+    s6 <- rbindlist(list(s6, sph[, ..k]), fill = TRUE)
+  }
   s6 <- rnd(s6, "chisq", 2)
   s6 <- sig(s6, "p")
   setorderv(s6, c("cohort", "term"))
@@ -381,6 +475,16 @@ if (!is.null(s6)) {
 mk <- rd(file.path(res_dir, "SuppFig13D_marker_genes_used.tsv"),
          "marker genes used")
 if (!is.null(mk)) fwrite(mk, file.path(data_dir, "DataS2_marker_genes.csv"))
+
+# concordance behind Fig. 5G, per cohort and pooled
+cpc <- rd(file.path(surv_dir, "Fig5_concordance_percohort.tsv"), "concordance per cohort")
+cpo <- rd(file.path(surv_dir, "Fig5_concordance_pooled.tsv"), "concordance pooled")
+if (!is.null(cpc) || !is.null(cpo)) {
+  if (!is.null(cpo)) cpo[, dataset := "Pooled (random effects)"]
+  cc <- rbindlist(list(cpc, cpo), fill = TRUE)
+  fwrite(rnd(cc, c("C", "se", "lo", "hi")),
+         file.path(data_dir, "DataS3_concordance.csv"))
+}
 
 # ------------------------------------------------------------
 # Report
