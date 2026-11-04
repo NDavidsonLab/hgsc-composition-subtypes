@@ -41,7 +41,7 @@
 # Usage:
 #   Rscript build_supp_tables.R \
 #     [--results results/supp_fig] [--surv results/Fig5_prediction/survival] \
-#     [--pca results/Fig4_PCA_expression] \
+#     [--pca results/Fig4_PCA_expression] [--fig5 results/Fig5_prediction] \
 #     [--merged data_local/deconvolution/merged/merged_ALL.csv] \
 #     [--designs data_local/simulation] \
 #     [--out results/supp_tables]
@@ -59,6 +59,7 @@ opt <- function(n, d) {
 # the supplementary-figure tables live in results/supp_fig, not results/
 res_dir  <- opt("results", "results/supp_fig")
 pca_dir  <- opt("pca", "results/Fig4_PCA_expression")
+fig5_dir <- opt("fig5", "results/Fig5_prediction")
 surv_dir <- opt("surv", "results/Fig5_prediction/survival")
 merged_f <- opt("merged", "data_local/deconvolution/merged/merged_ALL.csv")
 design_d <- opt("designs", "data_local/simulation")
@@ -365,11 +366,32 @@ if (!is.null(auc)) {
     g[, algorithm := "Multinomial"]
     a <- rbindlist(list(a, g), fill = TRUE)
   }
-  a <- rnd(a, c("mean_auc", "sd_auc"))
-  setcolorder(a, c("algorithm", "features", "subtype", "n_folds",
-                   "mean_auc", "sd_auc"))
-  setorderv(a, c("algorithm", "features", "subtype"))
-  write_table(a, "6", "Leave-one-dataset-out prediction performance")
+  a[, metric := "LODO ROC-AUC, mean across folds"]
+  setnames(a, c("mean_auc", "sd_auc"), c("value", "sd_across_folds"))
+
+  # variance in each subtype probability explained by composition, by
+  # cohort membership alone, and by both (Fig. 5A); the cohort-only value
+  # is cited in the Results from here
+  r2 <- rd(file.path(fig5_dir, "Fig5A_subtypeprob_R2_by_props.tsv"),
+           "variance explained by composition and cohort")
+  if (!is.null(r2)) {
+    rr <- melt(r2[, .(subtype = subtype_prob, n,
+                      Composition = adj_r2_comp,
+                      `Cohort membership` = adj_r2_cohort,
+                      `Composition + cohort` = adj_r2_both)],
+               id.vars = c("subtype", "n"), variable.name = "features",
+               value.name = "value")
+    rr[, `:=`(metric = "Adjusted R2, all 1,935 tumors",
+              algorithm = "Linear regression",
+              features = as.character(features))]
+    a <- rbindlist(list(rr, a), fill = TRUE)
+  }
+  a <- rnd(a, c("value", "sd_across_folds"))
+  setcolorder(a, intersect(c("metric", "algorithm", "features", "subtype",
+                             "n", "n_folds", "value", "sd_across_folds"),
+                           names(a)))
+  setorderv(a, c("metric", "algorithm", "features", "subtype"))
+  write_table(a, "6", "Prediction of subtype from composition")
   fwrite(auc, file.path(data_dir, "DataS1_LODO_AUC_by_fold.csv"))
 }
 
