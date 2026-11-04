@@ -14,18 +14,24 @@
 # where the clone is largely shared, so any shift is spatial rather than
 # genetic.
 #
-# Panels:
-#   A  every patient with two or more sampled sites, shaded where the call
-#      is the same at every site. Fig. 2E shows a balanced selection of
-#      concordant and discordant patients, so the true rate is here.
-#   B  every donor with pools equalized and with pools left at natural
+# Panels (ordered as the Results cite them: donor first, then site):
+#   A  every donor with pools equalized and with pools left at natural
 #      depth. Fig. 2D uses the equalized run, in which every donor
 #      contributes the same number of cells; if the donor ordering holds
 #      when depths differ, pool depth is not driving it. The comparison of
 #      runs is the control, since the equalized design makes a regression
-#      on depth impossible within one run.
+#      on depth impossible within one run. The rank agreement between the
+#      two runs (Spearman rho per subtype) is written to
+#      SuppFig6A_rank_agreement.tsv and reported in the Results text.
+#   B  every patient with two or more sampled sites, shaded where the call
+#      is the same at every site. Fig. 2E shows a balanced selection of
+#      concordant and discordant patients, so the true rate is here.
 #   C  call margin per donor in each run, and per patient-site, the same
 #      quantity Fig. S3 reports for the Figure 1 builds
+#
+# Nov 2026: panels A and B swapped to follow the order of the text, and
+# every output renamed to match (site files are now SuppFig6B_*, donor
+# files SuppFig6A_*).
 #
 # Inputs:
 #   results/simulation/subtypes_site.csv
@@ -34,9 +40,10 @@
 #
 # Outputs (results/supp_fig):
 #   SuppFig6A.png  SuppFig6B.png  SuppFig6C.png
-#   SuppFig6A_site_calls.tsv  SuppFig6A_site_summary.tsv
-#   SuppFig6B_pool_depth.tsv  SuppFig6B_stable_donors.tsv
-#   SuppFig6B_rank_agreement.tsv  SuppFig6C_margins.tsv
+#   SuppFig6A_pool_depth.tsv  SuppFig6A_stable_donors.tsv
+#   SuppFig6A_rank_agreement.tsv
+#   SuppFig6B_site_calls.tsv  SuppFig6B_site_summary.tsv
+#   SuppFig6C_margins.tsv
 #
 # Usage (from the repo root):
 #   Rscript scripts/supp_fig/09_suppfig6_malignant_identity.R \
@@ -103,80 +110,7 @@ load_design <- function(design, label, need) {
 margin_rows <- list()
 
 # ------------------------------------------------------------
-# A: anatomical site within a patient
-# ------------------------------------------------------------
-if (!identical(tolower(site_design), "none")) {
-  site <- load_design(site_design, "site",
-                      need = c("id", "cell_type", "subtype", "values_ov",
-                               "donor", "site")) %>%
-    filter(!is.na(site), site != "")
-
-  site_agg <- site %>%
-    group_by(donor, site, subtype) %>%
-    summarise(mean = mean(values_ov),
-              lo = quantile(values_ov, 0.25),
-              hi = quantile(values_ov, 0.75), .groups = "drop")
-
-  scalls <- site_agg %>% group_by(donor, site) %>%
-    summarise(call = as.character(subtype)[which.max(mean)],
-              margin = max(mean) - sort(mean, decreasing = TRUE)[2],
-              .groups = "drop")
-  ssum <- scalls %>% group_by(donor) %>%
-    summarise(n_sites = n(), agree = n_distinct(call) == 1,
-              calls_seen = paste(sort(unique(call)), collapse = "/"),
-              min_margin = min(margin), .groups = "drop") %>%
-    filter(n_sites >= min_sites) %>%
-    arrange(desc(agree), desc(n_sites), desc(min_margin))
-
-  cat("\n=== SUBTYPE CALL ACROSS SITES WITHIN A PATIENT ===\n")
-  cat(sprintf("  %d of %d patients give the same call at every site\n\n",
-              sum(ssum$agree), nrow(ssum)))
-  print(as.data.frame(ssum %>% transmute(donor, n_sites, agree, calls_seen,
-                                         min_margin = round(min_margin, 3))),
-        row.names = FALSE)
-  save_tsv(scalls, "SuppFig6A_site_calls",   out_dir)
-  save_tsv(ssum,   "SuppFig6A_site_summary", out_dir)
-
-  sd_plot <- site_agg %>% filter(donor %in% ssum$donor) %>%
-    left_join(ssum[, c("donor", "agree")], by = "donor") %>%
-    mutate(site = factor(as.character(site)),
-           patient = factor(short(donor), levels = short(ssum$donor)))
-  shade <- sd_plot %>% filter(agree) %>% distinct(patient)
-
-  nc <- min(4L, nrow(ssum))
-  nr <- ceiling(nrow(ssum) / nc)
-
-  pA <- ggplot(sd_plot, aes(site, mean))
-  if (nrow(shade))
-    pA <- pA + geom_rect(data = shade, inherit.aes = FALSE,
-                         aes(xmin = -Inf, xmax = Inf, ymin = 0, ymax = 1),
-                         fill = SHADE_FILL, alpha = SHADE_ALPHA)
-  pA <- pA +
-    geom_errorbar(aes(ymin = lo, ymax = hi, colour = subtype),
-                  width = 0.34, linewidth = 1.3) +
-    geom_point(aes(fill = subtype), size = 9, shape = 21,
-               stroke = 0.9, colour = INK) +
-    scale_colour_subtype() + scale_fill_subtype() +
-    facet_wrap(~ patient, nrow = nr, ncol = nc, scales = "free_x") +
-    coord_cartesian(ylim = c(0, 1)) +
-    scale_y_continuous(breaks = c(0, .5, 1), expand = c(0, 0),
-                       labels = label_number(accuracy = 0.01)) +
-    base_theme(base = 44) +
-    theme(axis.text.x = element_text(angle = 90, vjust = 0.5, hjust = 1,
-                                     size = 36, colour = INK),
-          axis.text.y = element_text(size = 42, colour = INK),
-          strip.text = element_text(size = 48, colour = INK,
-                                    margin = margin(2, 4, 10, 4))) +
-    labs(x = NULL, y = NULL)
-  save_png(pA, "SuppFig6A", 5.4 * nc, 6.8 * nr, out_dir)
-
-  margin_rows[["Anatomical site"]] <- scalls %>%
-    transmute(group = "All sites", margin,
-              call = factor(call, levels = subtype_levels))
-}
-
-# ------------------------------------------------------------
-# B: donor identity at fixed composition, two pool depths
+# A: donor identity at fixed composition, two pool depths
 # ------------------------------------------------------------
 if (!identical(tolower(spec_arg), "none")) {
   s_designs <- trimws(strsplit(spec_arg, ",")[[1]])
@@ -232,6 +166,7 @@ if (!identical(tolower(spec_arg), "none")) {
 
   # rank agreement: if the donor ordering survives a change in pool
   # depth, depth is not what produces the spread in Fig. 2D
+  rr <- NULL
   if (nlevels(spec_agg$run) == 2) {
     r1 <- levels(spec_agg$run)[1]; r2 <- levels(spec_agg$run)[2]
     rk <- spec_agg %>% group_by(run, subtype) %>%
@@ -247,13 +182,14 @@ if (!identical(tolower(spec_arg), "none")) {
     cat("\n=== DONOR RANK AGREEMENT BETWEEN RUNS ===\n")
     print(as.data.frame(rr %>% transmute(subtype, n_paired, rho = round(rho, 3))),
           row.names = FALSE)
-    save_tsv(rr, "SuppFig6B_rank_agreement", out_dir)
+    save_tsv(rr, "SuppFig6A_rank_agreement", out_dir)
   }
-  save_tsv(spec_agg, "SuppFig6B_pool_depth",    out_dir)
-  save_tsv(stable,   "SuppFig6B_stable_donors", out_dir)
+  save_tsv(spec_agg, "SuppFig6A_pool_depth",    out_dir)
+  save_tsv(stable,   "SuppFig6A_stable_donors", out_dir)
 
   spec_agg$donor <- factor(short(spec_agg$donor), levels = short(ord))
-  pB <- ggplot(spec_agg, aes(donor, mean, colour = subtype, fill = subtype)) +
+
+  pA <- ggplot(spec_agg, aes(donor, mean, colour = subtype, fill = subtype)) +
     geom_errorbar(aes(ymin = lo, ymax = hi), width = 0.28, linewidth = 0.8) +
     geom_point(size = 5.5, shape = 21, stroke = 0.7, colour = INK) +
     scale_colour_subtype() + scale_fill_subtype() +
@@ -265,11 +201,89 @@ if (!identical(tolower(spec_arg), "none")) {
     theme(axis.text.x = element_text(angle = 90, vjust = 0.5, hjust = 1,
                                      size = 20, colour = INK)) +
     labs(x = NULL, y = NULL)
-  save_png(pB, "SuppFig6B", 8.8, 6.0 * max(1, nlevels(spec_agg$run)), out_dir)
+  save_png(pA, "SuppFig6A", 8.8, 6.0 * max(1, nlevels(spec_agg$run)), out_dir)
 
   margin_rows[["Malignant donor"]] <- calls %>%
     transmute(group = as.character(run), margin,
               call = factor(top, levels = subtype_levels))
+}
+
+# ------------------------------------------------------------
+# B: anatomical site within a patient
+# ------------------------------------------------------------
+if (!identical(tolower(site_design), "none")) {
+  site <- load_design(site_design, "site",
+                      need = c("id", "cell_type", "subtype", "values_ov",
+                               "donor", "site")) %>%
+    filter(!is.na(site), site != "")
+
+  site_agg <- site %>%
+    group_by(donor, site, subtype) %>%
+    summarise(mean = mean(values_ov),
+              lo = quantile(values_ov, 0.25),
+              hi = quantile(values_ov, 0.75), .groups = "drop")
+
+  scalls <- site_agg %>% group_by(donor, site) %>%
+    summarise(call = as.character(subtype)[which.max(mean)],
+              margin = max(mean) - sort(mean, decreasing = TRUE)[2],
+              .groups = "drop")
+  ssum <- scalls %>% group_by(donor) %>%
+    summarise(n_sites = n(), agree = n_distinct(call) == 1,
+              calls_seen = paste(sort(unique(call)), collapse = "/"),
+              min_margin = min(margin), .groups = "drop") %>%
+    filter(n_sites >= min_sites) %>%
+    arrange(desc(agree), desc(n_sites), desc(min_margin))
+
+  cat("\n=== SUBTYPE CALL ACROSS SITES WITHIN A PATIENT ===\n")
+  cat(sprintf("  %d of %d patients give the same call at every site\n\n",
+              sum(ssum$agree), nrow(ssum)))
+  print(as.data.frame(ssum %>% transmute(donor, n_sites, agree, calls_seen,
+                                         min_margin = round(min_margin, 3))),
+        row.names = FALSE)
+  save_tsv(scalls, "SuppFig6B_site_calls",   out_dir)
+  save_tsv(ssum,   "SuppFig6B_site_summary", out_dir)
+
+  sd_plot <- site_agg %>% filter(donor %in% ssum$donor) %>%
+    left_join(ssum[, c("donor", "agree")], by = "donor") %>%
+    mutate(site = factor(as.character(site)),
+           patient = factor(short(donor), levels = short(ssum$donor)))
+  # one row per concordant patient, carrying its own rectangle, so each
+  # shaded facet gets exactly one rect and the count can be checked
+  shade <- sd_plot %>% filter(agree) %>% distinct(patient) %>%
+    mutate(xmin = -Inf, xmax = Inf, ymin = 0, ymax = 1)
+  message("[SHADE] ", nrow(shade), " of ", nrow(ssum),
+          " patients shaded as concordant")
+
+  nc <- min(4L, nrow(ssum))
+  nr <- ceiling(nrow(ssum) / nc)
+
+  pB <- ggplot(sd_plot, aes(site, mean))
+  if (nrow(shade))
+    pB <- pB + geom_rect(data = shade, inherit.aes = FALSE,
+                         aes(xmin = -Inf, xmax = Inf, ymin = 0, ymax = 1),
+                         fill = SHADE_FILL, alpha = SHADE_ALPHA)
+  pB <- pB +
+    geom_errorbar(aes(ymin = lo, ymax = hi, colour = subtype),
+                  width = 0.34, linewidth = 1.3) +
+    geom_point(aes(fill = subtype), size = 9, shape = 21,
+               stroke = 0.9, colour = INK) +
+    scale_colour_subtype() + scale_fill_subtype() +
+    facet_wrap(~ patient, nrow = nr, ncol = nc, scales = "free_x") +
+    coord_cartesian(ylim = c(0, 1)) +
+    scale_y_continuous(breaks = c(0, .5, 1), expand = c(0, 0),
+                       labels = label_number(accuracy = 0.01)) +
+    base_theme(base = 44) +
+    theme(axis.text.x = element_text(angle = 90, vjust = 0.5, hjust = 1,
+                                     size = 36, colour = INK),
+          axis.text.y = element_text(size = 42, colour = INK),
+          strip.text = element_text(size = 48, colour = INK,
+                                    margin = margin(2, 4, 10, 4))) +
+    labs(x = NULL, y = NULL)
+  save_png(pB, "SuppFig6B", 5.4 * nc, 6.8 * nr, out_dir)
+
+  margin_rows[["Anatomical site"]] <- scalls %>%
+    transmute(group = "All sites", margin,
+              call = factor(call, levels = subtype_levels))
 }
 
 # ------------------------------------------------------------

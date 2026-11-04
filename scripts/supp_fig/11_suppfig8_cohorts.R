@@ -133,7 +133,8 @@ message("[LOAD] ", nrow(m), " tumors, ", length(ct_cols), " compartments, ",
         length(unique(m[[cohort_col]])), " cohorts")
 
 comp <- m %>%
-  transmute(cohort = display_cohort(.data[[cohort_col]]),
+  transmute(.tumor = row_number(),
+            cohort = display_cohort(.data[[cohort_col]]),
             subtype = if ("subtype" %in% names(m)) as.character(subtype) else NA_character_,
             across(all_of(ct_cols))) %>%
   pivot_longer(all_of(ct_cols), names_to = "col", values_to = "proportion") %>%
@@ -256,8 +257,13 @@ pA <- wrap_plots(
 # ------------------------------------------------------------
 comp3 <- comp %>%
   mutate(grp = unname(COMPARTMENT_3[as.character(ct)])) %>%
+  # sum each tumor's cell types into its compartment first, then take the
+  # median across tumors; the median of the individual cell types
+  # understated immune content several-fold
+  group_by(cohort, .tumor, grp) %>%
+  summarise(p = sum(proportion), .groups = "drop") %>%
   group_by(cohort, grp) %>%
-  summarise(med = median(proportion), .groups = "drop") %>%
+  summarise(med = median(p), .groups = "drop") %>%
   group_by(cohort) %>% mutate(frac = med / sum(med)) %>% ungroup() %>%
   mutate(grp = factor(grp, levels = c("Epithelial", "Stromal", "Immune")))
 

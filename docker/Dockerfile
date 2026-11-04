@@ -52,6 +52,12 @@ RUN mkdir -p /opt/basilisk \
  && chmod -R a+rwX /opt/basilisk \
  && chmod -R a+rX /root /root/.pyenv
 
+# papermill runs the BuDDI notebook through a Jupyter kernel, and the
+# IPython in the base image needs a newer typing_extensions than it
+# ships with. The symptom is an ImportError for TypeAliasType before
+# the notebook runs at all.
+RUN pip3 install --no-cache-dir --upgrade 'typing_extensions>=4.10'
+
 # fail the build rather than the pipeline if something did not install
 RUN R -e 'pk <- c("consensusOV","InstaPrism","EnrichmentBrowser","fgsea","msigdbr","Seurat","zellkonverter","survival","nnet","randomForest","irlba","metafor"); \
           miss <- pk[!vapply(pk, requireNamespace, logical(1), quietly = TRUE)]; \

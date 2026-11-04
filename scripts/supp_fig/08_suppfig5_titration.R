@@ -82,6 +82,11 @@ sub_draws     <- as.integer(opt("sub_draws", 20))
 out_dir       <- opt("out_dir", PATHS$out_dir)
 
 BASE_LABEL  <- "Base"
+
+# x axis of the strips: quarter ticks, with trailing zeros dropped
+# ("0", "0.25", "0.5", "0.75", "1") so five labels fit under one panel
+X_BREAKS <- c(0, 0.25, 0.5, 0.75, 1)
+lab_x    <- label_number(accuracy = 0.01, drop0trailing = TRUE)
 PANEL_ORDER <- c("Fibroblast", "Monocyte", "Epithelial cell",
                  "T cell", "Endothelial cell", "B cell",
                  "Plasma cell", "Dendritic cell", "Mast cell")
@@ -101,7 +106,9 @@ base_theme <- function(base = 46) {
       axis.ticks  = element_line(linewidth = 1, colour = "black"),
       axis.ticks.length = unit(3, "pt"),
       panel.border = element_rect(fill = NA, colour = "black", linewidth = 1),
-      plot.title  = element_text(size = base * 1.25, hjust = 0.5,
+      # titles at the axis-text size, so the longest ("Endothelial cell")
+      # fits over its panel without clipping
+      plot.title  = element_text(size = base, hjust = 0.5,
                                  face = "plain", colour = INK,
                                  margin = margin(0, 0, 2, 0)),
       plot.margin = margin(14, 26, 14, 22)
@@ -263,8 +270,8 @@ strip_one <- function(fc) {
     scale_fill_subtype() +
     # same x expansion as the curve panel above, so the strip lines up
     # with it instead of overhanging at both ends
-    scale_x_continuous(breaks = c(max(a$step_value) / 2, max(a$step_value)),
-                       labels = label_number(accuracy = 0.01),
+    scale_x_continuous(breaks = X_BREAKS[X_BREAKS <= max(a$step_value)],
+                       labels = lab_x,
                        expand = expansion(mult = c(0.03, 0.05))) +
     scale_y_discrete(limits = rev(levels(a$run))) +
     base_theme() +
@@ -272,7 +279,7 @@ strip_one <- function(fc) {
                           element_text(size = 32, colour = INK)
                         else element_blank(),
           axis.ticks.y = element_blank(),
-          axis.text.x = element_text(size = 46, colour = INK),
+          axis.text.x = element_text(size = 36, colour = INK),
           plot.title = element_blank(),
           # the border would enclose the expanded x range, drawing a box
           # wider than the tiles; the tiles are their own outline
@@ -301,23 +308,30 @@ one_panel <- function(fc, show_y) {
     geom_line(linewidth = 2.6) +
     geom_point(size = 3.6, shape = 16) +
     scale_color_subtype() + scale_fill_subtype() +
-    scale_x_continuous(breaks = c(xmax / 2, xmax),
-                       labels = label_number(accuracy = 0.01),
+    scale_x_continuous(breaks = X_BREAKS[X_BREAKS <= xmax],
+                       labels = lab_x,
                        expand = expansion(mult = c(0.03, 0.05))) +
     scale_y_continuous(breaks = c(0, .25, .5, .75, 1), limits = c(0, 1),
                        expand = c(0, 0),
-                       labels = label_number(accuracy = 0.01)) +
+                       labels = lab_x) +
     coord_cartesian(ylim = c(0, 1)) +
+    # the name is drawn as a facet strip, not a plot title: a title sits
+    # at the top of the plot area, and with a square panel the spare
+    # height opens a gap beneath it, while a strip stays on the panel
+    facet_wrap(~ focal) +
     base_theme() +
     theme(aspect.ratio = 1,
+          strip.text = element_text(size = 46, colour = INK,
+                                    margin = margin(0, 0, 8, 0)),
+          strip.clip = "off",
           axis.text.x = element_blank(), axis.ticks.x = element_blank(),
-          axis.text.y = if (show_y) element_text(size = 46, colour = INK)
+          axis.text.y = if (show_y) element_text(size = 36, colour = INK)
                         else element_blank(),
           axis.ticks.y = if (show_y) element_line(linewidth = 1,
                                                   colour = "black")
                          else element_blank(),
           plot.margin = margin(4, 26, 10, 22)) +
-    labs(title = fc)
+    labs(title = NULL)
 }
 
 ord <- PANEL_ORDER[PANEL_ORDER %in% focals]

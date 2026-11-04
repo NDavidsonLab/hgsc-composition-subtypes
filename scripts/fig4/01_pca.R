@@ -33,6 +33,18 @@
 #
 # --dedup_group is ordered: the first-named cohort wins a tie, so listing
 # RNA-seq first keeps the better measurement of each shared tumour.
+#
+# Defaults (Nov 2026): the PCA is deduplicated unless told otherwise.
+#   --dedup_group defaults to TCGA.RNASeqV2_eset,TCGA_microarray, so the
+#     226 TCGA tumours profiled on both platforms enter once, as RNA-seq,
+#     leaving 1,935 unique tumours. This matches the Fig. 5 inputs
+#     (fig5/01_build_inputs.R), which keep the same copy.
+#   --exclude defaults to GSE32062,GSE49997, the two cohorts without
+#     composition and subtype calls.
+#   Pass --dedup_group none or --exclude none to switch either off.
+#
+# The feature genes are chosen before deduplication, so the 5,000-gene
+# list Fig. 5 reads is the same with or without it.
 # ============================================================
 
 suppressPackageStartupMessages({
@@ -48,7 +60,11 @@ flag <- function(n, d = NULL) {
   if (length(i) && i[1] + 1 <= length(args)) args[i[1] + 1] else d
 }
 pos <- args[!grepl("^--", args)]
-flag_names <- c("exclude", "include", "anchor", "dedup_group", "dedup_trunc")
+# every flag that takes a value, so its value is not mistaken for a
+# positional argument (sample_norm and mad_stage were missing here, so
+# passing either shifted top_mad_genes and n_pcs)
+flag_names <- c("exclude", "include", "anchor", "dedup_group", "dedup_trunc",
+                "sample_norm", "mad_stage")
 for (fn in flag_names) {
   i <- which(args == paste0("--", fn))
   if (length(i)) pos <- setdiff(pos, args[i[1] + 1])
@@ -67,11 +83,15 @@ out_dir    <- pos[3]
 top_mad_genes <- if (length(pos) >= 4) as.integer(pos[4]) else 5000
 n_pcs         <- if (length(pos) >= 5) as.integer(pos[5]) else 10
 
-split_csv <- function(x) if (is.null(x)) NULL else trimws(strsplit(x, ",")[[1]])
-exclude_ds <- split_csv(flag("exclude", NULL))
+split_csv <- function(x) {
+  if (is.null(x) || identical(tolower(x), "none")) return(NULL)
+  trimws(strsplit(x, ",")[[1]])
+}
+exclude_ds <- split_csv(flag("exclude", "GSE32062,GSE49997"))
 include_ds <- split_csv(flag("include", NULL))
 anchor_ct  <- flag("anchor", "malignant")
-dedup_group <- split_csv(flag("dedup_group", NULL))
+dedup_group <- split_csv(flag("dedup_group",
+                              "TCGA.RNASeqV2_eset,TCGA_microarray"))
 dedup_trunc <- as.integer(flag("dedup_trunc", "12"))
 sample_norm <- flag("sample_norm", "quantile")
 # "after"  intersect all genes across cohorts, THEN take the top-MAD genes
@@ -88,6 +108,8 @@ if (!sample_norm %in% c("quantile", "median", "none"))
   stop("--sample_norm must be quantile, median or none")
 
 dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
+# cleared each run, so its presence below means this run removed duplicates
+unlink(file.path(out_dir, "pca_dropped_duplicate_samples.tsv"))
 
 message("[INFO] Input dir:     ", in_dir)
 message("[INFO] Merged dir:    ", merged_dir)
@@ -99,9 +121,12 @@ if (!is.null(include_ds)) message("[INFO] include:       ", paste(include_ds, co
 message("[INFO] sign anchor:   ", anchor_ct)
 message("[INFO] sample_norm:   ", sample_norm)
 message("[INFO] mad_stage:     ", mad_stage)
-if (!is.null(dedup_group))
+if (!is.null(dedup_group)) {
   message("[INFO] dedup group:   ", paste(dedup_group, collapse = " > "),
           "  (patient id = first ", dedup_trunc, " alphanumeric chars)")
+} else {
+  message("[INFO] dedup group:   none; shared patients enter once per platform")
+}
 
 # ----------------------------
 # Helpers
@@ -450,6 +475,14 @@ expr_z <- expr_z[, keep_keys, drop = FALSE]
 cat("\n===== FINAL PCA COHORT =====\n")
 print(data.table(dataset = sub("::.*$", "", keep_keys))[, .N, by = dataset][order(-N)])
 cat("Total samples entering PCA: ", length(keep_keys), "\n", sep = "")
+
+# A deduplicated run that removes nothing means the patient ids did not
+# line up between platforms, and the PCA silently counts shared tumours
+# twice. Stop rather than write a table that looks correct.
+if (!is.null(dedup_group) && length(dedup_group) > 1 &&
+    !file.exists(file.path(out_dir, "pca_dropped_duplicate_samples.tsv")))
+  warning("Deduplication was requested but removed no samples. Check that ",
+          "sample ids share a format across ", paste(dedup_group, collapse = ", "))
 
 # ----------------------------
 # PCA
