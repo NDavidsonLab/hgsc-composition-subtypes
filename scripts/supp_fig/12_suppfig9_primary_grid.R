@@ -1,36 +1,32 @@
 #!/usr/bin/env Rscript
 # ============================================================
-# 12  Supplementary Figure 9: every compartment against every subtype in
-#     the primary tumors
+# Supplementary Figure 9: every compartment against every subtype in the
+# primary tumors
 #
-# Figure 3 shows three compartment and subtype pairings in primary
-# tumors; this shows all thirty-six, so the selection is checkable. It is
-# the inferred-composition counterpart of Fig. S2.
+# Figure 3 shows three pairings in primary tumors; this shows all 36, with
+# composition inferred by deconvolution.
 #
-# Panels, in the grammar of Fig. S2 and S7:
-#   A  all cohorts pooled
-#   B  Schildkraut alone, the cohort carrying the survival analysis and
-#      the expanded-reference comparison in Fig. S10
+# Panels, each a 4 x 9 grid as in Fig. S2, one point per tumor:
 #
-# Composition here is inferred rather than counted or set, and the
-# proportions and the subtype probabilities come from one expression
-# matrix, so the magnitudes are expected to exceed those in Fig. S2.
+#   S9A  all cohorts pooled
+#   S9B  Schildkraut alone, the cohort used for Fig. S10
 #
-# Input:
-#   data_local/deconvolution/merged/merged_ALL.csv   one row per tumor,
-#   the four subtype probability columns and one column per compartment
+# Outputs, written to [--out_dir] (default results/supp_fig):
 #
-# Outputs (results/supp_fig):
-#   SuppFig9A.png  SuppFig9B.png
-#   SuppFig9A_stats.tsv  SuppFig9B_stats.tsv
+#   SuppFig9A.png, SuppFig9B.png             PNG at 300 dpi
+#   SuppFig9A_stats.tsv, SuppFig9B_stats.tsv per pair: n, R2, slope,
+#                                            Spearman rho, p, BH p
 #
-# Usage (from the repo root):
+# Usage, from the repository root (normally run through 99_run_SuppFigs.R):
+#
 #   Rscript scripts/supp_fig/12_suppfig9_primary_grid.R \
 #     [--merged data_local/deconvolution/merged/merged_ALL.csv] \
 #     [--cohort SCHILDKRAUT] [--cohort_col dataset] \
 #     [--out_dir results/supp_fig] [--r2_threshold 0.195]
 #
-# --cohort names the cohort drawn in panel B; pass none for A only.
+# Input: merged_ALL.csv, one row per tumor with IMR, DIF, PRO and MES and
+# one column per compartment. --cohort names the cohort in S9B; pass none
+# for S9A only.
 # ============================================================
 
 suppressPackageStartupMessages({

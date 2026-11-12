@@ -1,32 +1,30 @@
 #!/usr/bin/env python3
 # ============================================================
-# 02  Cell-level metadata from the primary single-cell reference
+# Supplementary Figure 1 preparation: cell metadata from the reference
 #
-# Writes one row per cell (label, patient, site, and the embedding if the
-# object has one) so the Fig. S1 script never opens an h5ad and reruns in
-# seconds while the aesthetics are iterated.
+# Writes one row per cell of the primary single-cell reference (label,
+# patient, site, and the embedding if the object has one), so the Fig. S1
+# script never opens the h5ad. The object is opened backed, so only obs
+# and obsm are read, not the count matrix of 337,765 cells.
 #
-# The object is opened backed, so only obs and obsm are read. The count
-# matrix of the 337,765-cell reference is never loaded into memory.
-#
-# Input, built by the simulation pipeline:
+# Input, from the simulation pipeline:
 #   data_local/simulation/SingleCell.h5ad
-# Output, read by the S1 plotting script:
-#   data_local/simulation/sc_cells.tsv
 #
-# Usage (from the repo root):
-#   python3 scripts/supp_fig/02_extract_sc_metadata.py --inspect
+# Output, read by 04_suppfig1_reference.R:
+#   data_local/simulation/sc_cells.tsv   cell_id, label, patient, site
+#                                        [, dim1, dim2]
+#
+# Usage, from the repository root (normally run through 99_run_SuppFigs.R):
+#
 #   python3 scripts/supp_fig/02_extract_sc_metadata.py \
 #     [--h5ad data_local/simulation/SingleCell.h5ad] \
 #     [--out  data_local/simulation/sc_cells.tsv] \
 #     [--label_col labels] [--patient_col patient_id] \
-#     [--site_col tumor_supersite] [--embedding X_umap]
+#     [--site_col tumor_supersite] [--embedding X_umap] [--inspect]
 #
-# --inspect prints obs columns, obsm keys and label counts, then stops.
-# The column names and whether an embedding exists decide what S1 can
-# show, so it is worth running once on a new object.
+# --inspect prints the obs columns, obsm keys and label counts, then stops.
 #
-# Nothing here is random, so no seed is set.
+# Nothing here is random.
 # ============================================================
 
 import argparse

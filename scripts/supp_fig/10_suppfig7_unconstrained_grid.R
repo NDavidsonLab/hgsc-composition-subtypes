@@ -1,36 +1,31 @@
 #!/usr/bin/env Rscript
 # ============================================================
-# 10  Supplementary Figure 7: every compartment against every subtype in
-#     the unconstrained mixtures
+# Supplementary Figure 7: every compartment against every subtype in the
+# unconstrained simulated mixtures
 #
-# Figure 2F and 2G plot subtype probability against epithelial fraction
-# alone; this shows the other eight compartments, so the axis chosen
-# there is not taken on trust.
+# Fig. 2F and 2G plot subtype probability against epithelial fraction;
+# this shows all nine compartments. Composition is set by design, so
+# nothing here depends on deconvolution.
 #
-# Panels, each nine compartments against four subtype probabilities, one
-# point per mixture, R2 annotated, in the grammar of Fig. S2:
-#   A  uniform composition (the baseline design), every compartment drawn
-#      over the whole simplex
-#   B  empirical composition, drawn from the compositions primary tumors
-#      occupy
+# Panels, each a 4 x 9 grid as in Fig. S2, one point per mixture:
 #
-# Composition is set by design in both, so nothing here depends on
-# deconvolution.
+#   S7A  uniform composition (the baseline design)
+#   S7B  empirical composition, resampled from primary tumors
 #
-# Inputs:
-#   results/simulation/subtypes_baseline.csv
-#   results/simulation/subtypes_empirical.csv
+# Outputs, written to [--out_dir] (default results/supp_fig):
 #
-# Outputs (results/supp_fig):
-#   SuppFig7A.png  SuppFig7B.png
-#   SuppFig7A_stats.tsv  SuppFig7B_stats.tsv
+#   SuppFig7A.png, SuppFig7B.png             PNG at 300 dpi
+#   SuppFig7A_stats.tsv, SuppFig7B_stats.tsv per pair: n, R2, slope,
+#                                            Spearman rho, p, BH p
 #
-# Usage (from the repo root):
+# Usage, from the repository root (normally run through 99_run_SuppFigs.R):
+#
 #   Rscript scripts/supp_fig/10_suppfig7_unconstrained_grid.R \
 #     [--uniform baseline] [--empirical empirical] \
 #     [--out_dir results/supp_fig] [--r2_threshold 0.195]
 #
-# Either design may be passed as none.
+# Inputs: design names, read from results/simulation/subtypes_<design>.csv.
+# Either may be passed as none.
 # ============================================================
 
 suppressPackageStartupMessages({

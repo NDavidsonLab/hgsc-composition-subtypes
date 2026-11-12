@@ -1,37 +1,40 @@
 #!/usr/bin/env Rscript
 # ============================================================
-# 13  Supplementary Figure 10: the same tumors against an expanded
-#     deconvolution reference
+# Supplementary Figure 10: the Schildkraut cohort against the expanded
+# deconvolution reference
 #
-# What changes when the reference resolves fourteen cell types instead of
-# nine. The Schildkraut cohort is deconvolved against the Ivich reference,
-# which splits NK cell and ILC out of T cell, macrophage out of monocyte
-# and pDC out of dendritic cell, and adds adipocyte.
+# The Schildkraut tumors deconvolved against the 14-population reference
+# of Ivich et al., which splits NK cell and ILC out of T cell, macrophage
+# out of monocyte and pDC out of dendritic cell, and adds adipocyte. Each
+# cell type's proportion against the four consensusOV probabilities.
 #
-# Panels, four subtype rows each in the grammar of Fig. S2, S7 and S9:
-#   A  the nine compartments shared with the primary reference, in the
-#      order used throughout the paper, so the grid reads against S9B
-#   B  the five compartments the expanded reference adds
+# Panels, each four subtype rows in the grid of Fig. S2:
 #
-# Cell type colours are those of the Ivich reference.
+#   S10A  the nine cell types shared with the primary reference, in the
+#         order of Figs. S2, S7 and S9, so the grid reads against S9B
+#   S10B  the five the expanded reference adds
 #
-# Inputs:
-#   data_local/deconvolution/merged/merged_ALL.csv   subtype probabilities
-#   data_local/deconvolution/instaprism_output_Schildkraut_with_adipocytes_Ivich.xlsx
+# Cell type colors are those of the Ivich reference.
 #
-# The xlsx is not produced by either pipeline. It is the Schildkraut cohort
-# deconvolved against the fourteen-population Ivich reference, provided
-# rather than derived here, and has to be copied into data_local.
+# Outputs, written to [--out_dir] (default results/supp_fig):
 #
-# Outputs (results/supp_fig):
-#   SuppFig10A.png  SuppFig10B.png  SuppFig10_stats.tsv
+#   SuppFig10A.png, SuppFig10B.png   PNG at 300 dpi
+#   SuppFig10_stats.tsv              per pair: n, R2, slope, Spearman rho,
+#                                    p, BH p
 #
-# Usage (from the repo root):
+# Usage, from the repository root (normally run through 99_run_SuppFigs.R):
+#
 #   Rscript scripts/supp_fig/13_suppfig10_ivich.R \
 #     [--merged data_local/deconvolution/merged/merged_ALL.csv] \
 #     [--ivich data_local/deconvolution/instaprism_output_Schildkraut_with_adipocytes_Ivich.xlsx] \
 #     [--cohort SCHILDKRAUT] [--cohort_col dataset] [--sheet 1] \
 #     [--out_dir results/supp_fig] [--r2_threshold 0.195]
+#
+# Inputs: merged_ALL.csv for the subtype probabilities, and the Ivich
+# InstaPrism output (xlsx, or csv/tsv), first column the sample id and one
+# column per cell type. The xlsx is provided rather than built by either
+# pipeline and has to be copied into data_local/deconvolution. Sample ids
+# are joined after stripping a leading "Sample_".
 # ============================================================
 
 suppressPackageStartupMessages({
@@ -59,7 +62,7 @@ need_file(merged_in, "the deconvolution pipeline (deconvolution/)")
 need_file(ivich_in, paste0("neither pipeline; it is provided, and has to be ",
                            "copied into data_local/deconvolution"))
 
-# the Ivich reference's own order and colours
+# the Ivich reference's own order and colors
 IVICH_LEVELS <- c(
   "T cell", "B cell", "Plasma cell", "NK cell", "ILC", "Monocyte",
   "Macrophage", "Dendritic cell", "pDC", "Mast cell", "Endothelial cell",

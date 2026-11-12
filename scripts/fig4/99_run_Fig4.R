@@ -1,44 +1,56 @@
 #!/usr/bin/env Rscript
 # ============================================================
-# Driver: Figure 4 and its supplementary figures
+# Driver: Figure 4
 #
-# Replaces 99_run_Fig4_ALL.R, which ran the PCA tables, the loadings
-# lollipops and the Hallmark GSEA and stopped there. The lollipops and
-# GSEA are now Fig. S12 and are drawn by one script in the supplementary
-# directory; the panels Fig. 4 actually uses were being run by hand.
+# Runs the PCA and the five Figure 4 plotting scripts. Each step reads
+# what the one before it wrote, so the order is fixed; any step can be
+# rerun alone once the steps above it have run.
 #
-# Each step reads what the one before it wrote, so the order is fixed.
-# Any step can be re-run alone once the ones above it have run.
+#   01_pca.R                       the PCA tables every panel reads
+#   02_fig4A_pca_subtype.R     A   tumors on PC1 and PC2 by subtype
+#   03_fig4B_celltype_heatmap.R B  first five PCs against composition
+#                                  and subtype
+#   04_fig4C_reproducibility.R C   each PC refitted within each cohort
+#   05_fig4D_arrows.R          D   compartment directions in PC space
+#   06_fig4EF_projection.R     E,F the Figure 2 designs projected in
+#
+# Figure 5 reads the feature gene list 01_pca.R writes, so Figure 4 runs
+# first.
 #
 # Usage:
-#   Rscript scripts/fig4/99_run_Fig4.R \
-#     <expr_dir> <merged_dir> <out_dir> [top_mad_genes] [n_pcs]
+#   Rscript scripts/fig4/99_run_Fig4.R <expr_dir> <merged_dir> <out_dir> \
+#     [top_mad_genes] [n_pcs]
 #
-# Example:
+# Example, from the repository root:
 #   Rscript scripts/fig4/99_run_Fig4.R \
 #     data_local/deconvolution_input data_local/merged \
 #     results/Fig4_PCA_expression 5000 10
 #
-# Step 06 needs the simulation outputs. Their locations default to the
-# Fig 2 tree and can be overridden without editing this file:
+# Arguments:
+#   expr_dir       per-cohort expression matrices
+#   merged_dir     the folder holding merged_ALL.csv
+#   out_dir        where the PCA tables and the panels are written
+#   top_mad_genes  feature genes (default 5000)
+#   n_pcs          components computed (default 10)
 #
-#   FIG4_SIM_DIR    default /work/Fig2_BuDDI_simulation/snakemake
-#   FIG4_GENE_MAP   default <sim>/../0_data/part_3/features.tsv.gz
-#   FIG4_SPEC_DIR   default <sim>/2_outputs/specificity_q50
-#   FIG4_TITR_DIR   default <sim>/2_outputs/titration_3
+# Step 06 also reads the simulation's pseudobulk matrices and a gene map.
+# Their locations default to the paths below and can be changed without
+# editing this file:
 #
-# Step 04 excludes two cohorts from the within-cohort refits and names
-# the TCGA pair whose patients overlap; override with FIG4_REPRO_EXCLUDE
-# and FIG4_REPRO_DEDUP.
+#   FIG4_SIM_DIR   default data_local/simulation
+#   FIG4_GENE_MAP  default data_local/GSE180661/gene_map.tsv
+#   FIG4_SPEC_DIR  default <FIG4_SIM_DIR>/specificity_q50
+#   FIG4_TITR_DIR  default <FIG4_SIM_DIR>/titration_all
 #
-# Figure 5 reads this output's feature gene list, so Figure 4 runs first.
+# FIG4_EXCLUDE (default GSE32062,GSE49997) names the cohorts on disk left
+# out of the PCA and the within-cohort refits: the two without
+# composition and subtype calls.
 # ============================================================
 
 args <- commandArgs(trailingOnly = TRUE)
 if (length(args) < 3) {
   cat("\nUsage:\n",
-      "  Rscript 99_run_Fig4.R <expr_dir> <merged_dir> <out_dir> ",
-      "[top_mad_genes] [n_pcs]\n\n",
+      "  Rscript 99_run_Fig4.R <expr_dir> <merged_dir> <out_dir> [top_mad_genes] [n_pcs]\n\n",
       sep = "")
   quit(status = 2, save = "no")
 }
@@ -49,26 +61,52 @@ out_dir       <- args[3]
 top_mad_genes <- if (length(args) >= 4) args[4] else "5000"
 n_pcs         <- if (length(args) >= 5) args[5] else "10"
 
-# Step 06 projects the simulated tumors into this coordinate system, so
-# it needs the simulation outputs and the gene map that translates them
-# into the identifiers the loadings use.
-sim_dir   <- Sys.getenv("FIG4_SIM_DIR",
-                        "data_local/simulation")
-gene_map  <- Sys.getenv("FIG4_GENE_MAP",
-                        "data_local/GSE180661/gene_map.tsv")
-spec_dir  <- Sys.getenv("FIG4_SPEC_DIR",  file.path(sim_dir, "specificity_q50"))
-titr_dir  <- Sys.getenv("FIG4_TITR_DIR",  file.path(sim_dir, "titration_all"))
+sim_dir  <- Sys.getenv("FIG4_SIM_DIR",  "data_local/simulation")
+gene_map <- Sys.getenv("FIG4_GENE_MAP", "data_local/GSE180661/gene_map.tsv")
+spec_dir <- Sys.getenv("FIG4_SPEC_DIR", file.path(sim_dir, "specificity_q50"))
+titr_dir <- Sys.getenv("FIG4_TITR_DIR", file.path(sim_dir, "titration_all"))
+exclude  <- Sys.getenv("FIG4_EXCLUDE",  "GSE32062,GSE49997")
 
-# cohorts excluded from the within-cohort refits, and the pair whose
-# patients overlap, both passed through to step 04
-repro_exclude <- Sys.getenv("FIG4_REPRO_EXCLUDE", "GSE32062,GSE49997")
-repro_dedup   <- Sys.getenv("FIG4_REPRO_DEDUP",
-                            "TCGA.RNASeqV2_eset,TCGA_microarray")
+# Find the scripts beside this driver, so it works from any working
+# directory (input paths are still relative to where it is run).
+get_script_dir <- function() {
+  a <- commandArgs(trailingOnly = FALSE)
+  hit <- grep("^--file=", a, value = TRUE)
+  if (length(hit) > 0) return(dirname(normalizePath(sub("^--file=", "", hit[1]))))
+  getwd()
+}
+script <- function(name) {
+  p <- file.path(get_script_dir(), name)
+  if (!file.exists(p)) stop("Not found: ", p)
+  p
+}
+
+# ------------------------------------------------------------
+# Check inputs
+# ------------------------------------------------------------
+need <- c(expr_dir   = expr_dir,
+          merged     = file.path(merged_dir, "merged_ALL.csv"),
+          gene_map   = gene_map,
+          spec_pseudo = file.path(spec_dir, "pseudobulks_df.csv"),
+          spec_meta   = file.path(spec_dir, "metadata_df.csv"),
+          titr_pseudo = file.path(titr_dir, "pseudobulks_df.csv"),
+          titr_meta   = file.path(titr_dir, "metadata_df.csv"))
+missing <- need[!file.exists(need)]
+if (length(missing)) {
+  message("\n[ERROR] Figure 4 is missing inputs.\n")
+  for (n in names(missing)) message("  missing (", n, "): ", missing[[n]])
+  message("\n  The simulation inputs can be pointed elsewhere with FIG4_SIM_DIR,")
+  message("  FIG4_SPEC_DIR, FIG4_TITR_DIR and FIG4_GENE_MAP.\n")
+  quit(status = 1, save = "no")
+}
 
 dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
 
-step <- function(label, script, ...) {
-  a <- c(script, ...)
+# ------------------------------------------------------------
+# Run
+# ------------------------------------------------------------
+step <- function(label, ...) {
+  a <- c(...)
   message("\n", strrep("=", 64))
   message("[STEP] ", label)
   message("[RUN]  Rscript ", paste(a, collapse = " "))
@@ -77,55 +115,47 @@ step <- function(label, script, ...) {
   if (!identical(st, 0L)) stop("Failed at: ", label, " (exit ", st, ")")
 }
 
-# ---- Figure 4 ----
-step("01  PCA: loadings, variance explained, feature gene set",
-     "scripts/fig4/01_pca.R", expr_dir, merged_dir, out_dir,
-     top_mad_genes, n_pcs)
+step("01  PCA tables",
+     script("01_pca.R"), expr_dir, merged_dir, out_dir, top_mad_genes, n_pcs,
+     "--exclude", exclude)
 
-step("02  Fig 4A: tumors in PC space, colored by subtype",
-     "scripts/fig4/02_fig4A_pca_subtype.R", merged_dir, out_dir, n_pcs)
+step("02  Fig 4A: tumors on PC1 and PC2 by subtype",
+     script("02_fig4A_pca_subtype.R"), merged_dir, out_dir)
 
-step("03  Fig 4B: components against cell type proportions and subtype",
-     # five rows, not ten: the panel shows where the compositional
-     # structure is, and PC6 onward explain under 7% each
-     "scripts/fig4/03_fig4B_celltype_heatmap.R", merged_dir, out_dir, "5")
+# five rows: PC6 onward each explain under 7%
+step("03  Fig 4B: components against composition and subtype",
+     script("03_fig4B_celltype_heatmap.R"), merged_dir, out_dir, "5")
 
-step("04  Fig 4C: within-cohort loading reproducibility",
-     "scripts/fig4/04_fig4C_reproducibility.R", expr_dir, out_dir, "3",
-     "--exclude", repro_exclude,
-     "--dedup_group", repro_dedup,
-     "--top_mad_genes", top_mad_genes)
+step("04  Fig 4C: within-cohort reproducibility",
+     script("04_fig4C_reproducibility.R"), expr_dir, out_dir, "3",
+     "--exclude", exclude)
 
-step("05  Fig 4D: compartment directions in PC space",
-     "scripts/fig4/05_fig4D_arrows.R", merged_dir, out_dir)
+step("05  Fig 4D: compartment directions",
+     script("05_fig4D_arrows.R"), merged_dir, out_dir)
 
+# Panel E shows the three compartments the rest of the paper focuses on;
+# the titration design varies all nine.
 step("06  Figs 4E and 4F: simulated tumors projected in",
-     "scripts/fig4/06_fig4EF_projection.R",
+     script("06_fig4EF_projection.R"),
      "--pca_loadings", file.path(out_dir, "pca_loadings_with_genes.tsv"),
      "--pca_genes",    file.path(out_dir, "pca_feature_genes_common.tsv"),
      "--pca_scores",   file.path(out_dir, "pca_scores.tsv"),
+     "--pca_variance", file.path(out_dir, "pca_variance_explained.tsv"),
      "--gene_map",     gene_map,
-     "--specificity_pseudo", file.path(spec_dir, "pseudobulks_df.csv"),
-     "--specificity_meta",   file.path(spec_dir, "metadata_df.csv"),
-     "--titration_pseudo",   file.path(titr_dir, "pseudobulks_df.csv"),
-     "--titration_meta",     file.path(titr_dir, "metadata_df.csv"),
-     # panel E shows the three compartments the rest of Fig 4 focuses on;
-     # the titration design varies all nine
-     "--titr_focal", "Fibroblast,Myeloid.cell,Ovarian.cancer.cell",
-     "--out_prefix",   file.path(out_dir, "Fig4EF"))
+     "--specificity_pseudo", need[["spec_pseudo"]],
+     "--specificity_meta",   need[["spec_meta"]],
+     "--titration_pseudo",   need[["titr_pseudo"]],
+     "--titration_meta",     need[["titr_meta"]],
+     "--titr_focal",   "Fibroblast,Myeloid.cell,Ovarian.cancer.cell",
+     "--primary",      need[["merged"]],
+     "--out_prefix",   file.path(out_dir, "Fig4"))
 
-message("\nFigure 4 complete. Panels and tables: ", out_dir)
-message("")
-message("The two supplementary figures that read this output are run")
-message("separately, once they are wanted:")
+message("\nFigure 4 complete. Panels and tables in: ", out_dir)
+message("\nThe supplementary figures that read this output are run separately:")
 message("  Rscript scripts/supp_fig/plot_SuppFig11_pca_structure.R \\")
-message("    --pca_scores ", file.path(out_dir, "pca_scores.tsv"), " \\")
-message("    --pca_variance ", file.path(out_dir, "pca_variance_explained.tsv"),
-        " \\")
-message("    --repro ", file.path(out_dir, "Fig4_PC_reproducibility_values.tsv"),
-        " \\")
-message("    --merged ", file.path(merged_dir, "merged_ALL.csv"), " \\")
+message("    --pca_scores ",   file.path(out_dir, "pca_scores.tsv"), " \\")
+message("    --pca_variance ", file.path(out_dir, "pca_variance_explained.tsv"), " \\")
+message("    --repro ",        file.path(out_dir, "Fig4C_values.tsv"), " \\")
+message("    --merged ",       need[["merged"]], " \\")
 message("    --out_prefix results/SuppFig11")
-message("")
-message("  Rscript scripts/supp_fig/plot_SuppFig12_axis_content.R \\")
-message("    ", out_dir, " results 10 6 25")
+message("  Rscript scripts/supp_fig/plot_SuppFig12_axis_content.R ", out_dir, " results 10 6 25")

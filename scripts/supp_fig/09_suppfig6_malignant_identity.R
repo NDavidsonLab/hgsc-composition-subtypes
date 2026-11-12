@@ -1,61 +1,52 @@
 #!/usr/bin/env Rscript
 # ============================================================
-# 09  Supplementary Figure 6: varying the malignant compartment at fixed
-#     composition, across every donor and every patient-site
+# Supplementary Figure 6: the malignant compartment varied at fixed
+# composition, every donor and every patient-site
 #
-# Composition is not the only thing that moves the subtype call. Figure
-# 2D and 2E show a selection; this shows the full set for both
-# manipulations, and the sampling control that rules out pool depth.
+# Two designs hold composition fixed and change which epithelial cells
+# fill the malignant compartment: the specificity design swaps the donor
+# patient, the site design swaps the anatomical site within one patient.
+# Fig. 2D and 2E show selections; this shows every donor and every
+# patient with two or more sites.
 #
-# The two designs are the same manipulation at different scales. The
-# specificity design swaps which patient's epithelial cells fill the
-# malignant compartment, so genetic background differs too. The site
-# design swaps which anatomical site within one patient supplies them,
-# where the clone is largely shared, so any shift is spatial rather than
-# genetic.
+# Panels:
 #
-# Panels (ordered as the Results cite them: donor first, then site):
-#   A  every donor with pools equalized and with pools left at natural
-#      depth. Fig. 2D uses the equalized run, in which every donor
-#      contributes the same number of cells; if the donor ordering holds
-#      when depths differ, pool depth is not driving it. The comparison of
-#      runs is the control, since the equalized design makes a regression
-#      on depth impossible within one run. The rank agreement between the
-#      two runs (Spearman rho per subtype) is written to
-#      SuppFig6A_rank_agreement.tsv and reported in the Results text.
-#   B  every patient with two or more sampled sites, shaded where the call
-#      is the same at every site. Fig. 2E shows a balanced selection of
-#      concordant and discordant patients, so the true rate is here.
-#   C  call margin per donor in each run, and per patient-site, the same
-#      quantity Fig. S3 reports for the Figure 1 builds
+#   S6A  mean subtype probability (95% CI) per donor, with donor pools
+#        equalized (the run in Fig. 2D) and at natural depth. Donors are
+#        ordered by the first run and keep that order in the second.
+#   S6B  mean subtype probability (interquartile range) per site, one
+#        panel per patient, shaded where every site gives the same call
+#   S6C  call margin per donor in each run, and per patient-site, jittered
+#        with the median marked, as in Fig. S3
 #
-# Nov 2026: panels A and B swapped to follow the order of the text, and
-# every output renamed to match (site files are now SuppFig6B_*, donor
-# files SuppFig6A_*).
+# The console log gives the donors with the same call in both runs, the
+# Spearman correlation of donor ranks between runs per subtype, and the
+# patients whose call agrees across sites.
 #
-# Inputs:
-#   results/simulation/subtypes_site.csv
-#   results/simulation/subtypes_specificity_q50.csv    pools equalized
-#   results/simulation/subtypes_specificity_noeq.csv   natural depth
+# Outputs, written to [--out_dir] (default results/supp_fig):
 #
-# Outputs (results/supp_fig):
-#   SuppFig6A.png  SuppFig6B.png  SuppFig6C.png
-#   SuppFig6A_pool_depth.tsv  SuppFig6A_stable_donors.tsv
-#   SuppFig6A_rank_agreement.tsv
-#   SuppFig6B_site_calls.tsv  SuppFig6B_site_summary.tsv
-#   SuppFig6C_margins.tsv
+#   SuppFig6A.png to SuppFig6C.png   PNG at 300 dpi
+#   SuppFig6A_pool_depth.tsv         per run, subtype and donor: n, mean,
+#                                    CI, pool size
+#   SuppFig6A_stable_donors.tsv      donors with one call in every run
+#   SuppFig6A_rank_agreement.tsv     per subtype: Spearman rho of donor
+#                                    ranks between the two runs
+#   SuppFig6B_site_calls.tsv         per patient and site: call and margin
+#   SuppFig6B_site_summary.tsv       per patient: sites, agreement, calls
+#   SuppFig6C_margins.tsv            margins drawn in S6C
 #
-# Usage (from the repo root):
+# Usage, from the repository root (normally run through 99_run_SuppFigs.R):
+#
 #   Rscript scripts/supp_fig/09_suppfig6_malignant_identity.R \
 #     [--site site] \
 #     [--spec "specificity_q50,specificity_noeq"] \
 #     [--spec_labels "Pools equalized,Pools at natural depth"] \
 #     [--min_sites 2] [--out_dir results/supp_fig]
 #
-# Designs are named, read from results/simulation/subtypes_<design>.csv.
-# Either half may be passed as none. The donor order is taken from the
-# first specificity run and reused for the rest, so a donor keeps its
-# position between rows. Seed 302 fixes the jitter in panel C.
+# Inputs: design names, read from results/simulation/subtypes_<design>.csv.
+# Either half may be passed as none.
+#
+# Seed 302 fixes the jitter in S6C.
 # ============================================================
 
 suppressPackageStartupMessages({
@@ -75,12 +66,12 @@ spec_lab_in <- opt("spec_labels", "Pools equalized,Pools at natural depth")
 min_sites   <- as.integer(opt("min_sites", 2))
 out_dir     <- opt("out_dir", PATHS$out_dir)
 
-SHADE_FILL  <- "grey50"
+SHADE_FILL  <- "gray50"
 SHADE_ALPHA <- 0.14
 short <- function(x) sub("^SPECTRUM-OV-", "OV-", x)
 
-scale_colour_subtype <- function(...)
-  ggplot2::scale_colour_manual(values = subtype_colors,
+scale_color_subtype <- function(...)
+  ggplot2::scale_color_manual(values = subtype_colors,
                                breaks = subtype_levels, drop = FALSE, ...)
 
 base_theme <- function(base = 26) {
@@ -88,14 +79,14 @@ base_theme <- function(base = 26) {
     theme(
       legend.position = "none",
       strip.background = element_blank(),
-      strip.text  = element_text(size = base, colour = INK,
+      strip.text  = element_text(size = base, color = INK,
                                  margin = margin(2, 4, 10, 4)),
       axis.title  = element_blank(),
-      axis.text   = element_text(size = base, colour = INK),
-      axis.line   = element_line(linewidth = 1, colour = "black"),
-      axis.ticks  = element_line(linewidth = 1, colour = "black"),
+      axis.text   = element_text(size = base, color = INK),
+      axis.line   = element_line(linewidth = 1, color = "black"),
+      axis.ticks  = element_line(linewidth = 1, color = "black"),
       axis.ticks.length = unit(3, "pt"),
-      panel.border = element_rect(fill = NA, colour = "black", linewidth = 1),
+      panel.border = element_rect(fill = NA, color = "black", linewidth = 1),
       panel.spacing = unit(2.0, "lines"),
       plot.title  = element_blank(),
       plot.margin = margin(14, 26, 14, 22)
@@ -127,7 +118,7 @@ if (!identical(tolower(spec_arg), "none")) {
 
   spec_agg <- spec %>%
     group_by(run, subtype, donor) %>%
-    summarise(n = n(), mean = mean(values_ov),
+    summarize(n = n(), mean = mean(values_ov),
               se = sd(values_ov) / sqrt(n()),
               pool = if (has_pool) first(n_donor_cells) else NA_real_,
               .groups = "drop") %>%
@@ -136,7 +127,7 @@ if (!identical(tolower(spec_arg), "none")) {
   # one donor order, from the first run, applied to all of them
   first_run <- levels(spec_agg$run)[1]
   ord <- spec_agg %>% filter(run == first_run) %>%
-    group_by(donor) %>% summarise(m = max(mean), .groups = "drop") %>%
+    group_by(donor) %>% summarize(m = max(mean), .groups = "drop") %>%
     arrange(desc(m)) %>% pull(donor)
   ord <- c(ord, setdiff(unique(spec_agg$donor), ord))
 
@@ -151,11 +142,11 @@ if (!identical(tolower(spec_arg), "none")) {
   }
 
   calls <- spec_agg %>% group_by(run, donor) %>%
-    summarise(top = as.character(subtype)[which.max(mean)],
+    summarize(top = as.character(subtype)[which.max(mean)],
               margin = max(mean) - sort(mean, decreasing = TRUE)[2],
               .groups = "drop")
   stable <- calls %>% group_by(donor) %>%
-    summarise(n_seen = n(), same = n_distinct(top) == 1,
+    summarize(n_seen = n(), same = n_distinct(top) == 1,
               call = first(top), min_margin = min(margin), .groups = "drop") %>%
     filter(n_seen == nlevels(spec_agg$run), same)
 
@@ -164,8 +155,7 @@ if (!identical(tolower(spec_arg), "none")) {
               nrow(stable), length(ord)))
   print(as.data.frame(calls %>% count(run, top, name = "n")), row.names = FALSE)
 
-  # rank agreement: if the donor ordering survives a change in pool
-  # depth, depth is not what produces the spread in Fig. 2D
+  # Spearman correlation of donor ranks between the two runs, per subtype
   rr <- NULL
   if (nlevels(spec_agg$run) == 2) {
     r1 <- levels(spec_agg$run)[1]; r2 <- levels(spec_agg$run)[2]
@@ -174,7 +164,7 @@ if (!identical(tolower(spec_arg), "none")) {
       select(run, subtype, donor, rank) %>%
       pivot_wider(names_from = run, values_from = rank)
     rr <- rk %>% group_by(subtype) %>%
-      summarise(n_paired = sum(complete.cases(.data[[r1]], .data[[r2]])),
+      summarize(n_paired = sum(complete.cases(.data[[r1]], .data[[r2]])),
                 rho = suppressWarnings(cor(.data[[r1]], .data[[r2]],
                                            method = "spearman",
                                            use = "complete.obs")),
@@ -189,17 +179,17 @@ if (!identical(tolower(spec_arg), "none")) {
 
   spec_agg$donor <- factor(short(spec_agg$donor), levels = short(ord))
 
-  pA <- ggplot(spec_agg, aes(donor, mean, colour = subtype, fill = subtype)) +
+  pA <- ggplot(spec_agg, aes(donor, mean, color = subtype, fill = subtype)) +
     geom_errorbar(aes(ymin = lo, ymax = hi), width = 0.28, linewidth = 0.8) +
-    geom_point(size = 5.5, shape = 21, stroke = 0.7, colour = INK) +
-    scale_colour_subtype() + scale_fill_subtype() +
+    geom_point(size = 5.5, shape = 21, stroke = 0.7, color = INK) +
+    scale_color_subtype() + scale_fill_subtype() +
     facet_wrap(~ run, ncol = 1) +
     coord_cartesian(ylim = c(0, 1)) +
     scale_y_continuous(breaks = c(0, .25, .5, .75, 1), expand = c(0, 0),
                        labels = label_number(accuracy = 0.01)) +
     base_theme() +
     theme(axis.text.x = element_text(angle = 90, vjust = 0.5, hjust = 1,
-                                     size = 20, colour = INK)) +
+                                     size = 20, color = INK)) +
     labs(x = NULL, y = NULL)
   save_png(pA, "SuppFig6A", 8.8, 6.0 * max(1, nlevels(spec_agg$run)), out_dir)
 
@@ -219,16 +209,16 @@ if (!identical(tolower(site_design), "none")) {
 
   site_agg <- site %>%
     group_by(donor, site, subtype) %>%
-    summarise(mean = mean(values_ov),
+    summarize(mean = mean(values_ov),
               lo = quantile(values_ov, 0.25),
               hi = quantile(values_ov, 0.75), .groups = "drop")
 
   scalls <- site_agg %>% group_by(donor, site) %>%
-    summarise(call = as.character(subtype)[which.max(mean)],
+    summarize(call = as.character(subtype)[which.max(mean)],
               margin = max(mean) - sort(mean, decreasing = TRUE)[2],
               .groups = "drop")
   ssum <- scalls %>% group_by(donor) %>%
-    summarise(n_sites = n(), agree = n_distinct(call) == 1,
+    summarize(n_sites = n(), agree = n_distinct(call) == 1,
               calls_seen = paste(sort(unique(call)), collapse = "/"),
               min_margin = min(margin), .groups = "drop") %>%
     filter(n_sites >= min_sites) %>%
@@ -263,20 +253,20 @@ if (!identical(tolower(site_design), "none")) {
                          aes(xmin = -Inf, xmax = Inf, ymin = 0, ymax = 1),
                          fill = SHADE_FILL, alpha = SHADE_ALPHA)
   pB <- pB +
-    geom_errorbar(aes(ymin = lo, ymax = hi, colour = subtype),
+    geom_errorbar(aes(ymin = lo, ymax = hi, color = subtype),
                   width = 0.34, linewidth = 1.3) +
     geom_point(aes(fill = subtype), size = 9, shape = 21,
-               stroke = 0.9, colour = INK) +
-    scale_colour_subtype() + scale_fill_subtype() +
+               stroke = 0.9, color = INK) +
+    scale_color_subtype() + scale_fill_subtype() +
     facet_wrap(~ patient, nrow = nr, ncol = nc, scales = "free_x") +
     coord_cartesian(ylim = c(0, 1)) +
     scale_y_continuous(breaks = c(0, .5, 1), expand = c(0, 0),
                        labels = label_number(accuracy = 0.01)) +
     base_theme(base = 44) +
     theme(axis.text.x = element_text(angle = 90, vjust = 0.5, hjust = 1,
-                                     size = 36, colour = INK),
-          axis.text.y = element_text(size = 42, colour = INK),
-          strip.text = element_text(size = 48, colour = INK,
+                                     size = 36, color = INK),
+          axis.text.y = element_text(size = 42, color = INK),
+          strip.text = element_text(size = 48, color = INK,
                                     margin = margin(2, 4, 10, 4))) +
     labs(x = NULL, y = NULL)
   save_png(pB, "SuppFig6B", 5.4 * nc, 6.8 * nr, out_dir)
@@ -293,13 +283,13 @@ if (!identical(tolower(site_design), "none")) {
 # the second, jittered per call with the median marked.
 # ------------------------------------------------------------
 if (length(margin_rows)) {
-  # donor runs first, then sites, as in the previous version
+  # donor runs first, then sites
   order_d <- intersect(c("Malignant donor", "Anatomical site"), names(margin_rows))
   mdf <- bind_rows(margin_rows[order_d], .id = "design")
   mdf$group <- factor(mdf$group, levels = unique(mdf$group))
 
   medM <- mdf %>% group_by(design, group, call) %>%
-    summarise(m = median(margin), n = n(), .groups = "drop")
+    summarize(m = median(margin), n = n(), .groups = "drop")
 
   cat("\n=== CALL MARGIN ===\n")
   cat("  top subtype probability minus the second\n\n")
@@ -310,11 +300,11 @@ if (length(margin_rows)) {
 
   pC <- ggplot(mdf, aes(call, margin, fill = call)) +
     geom_point(position = position_jitter(width = 0.16, height = 0, seed = SEED),
-               shape = 21, colour = "black", stroke = 0.7,
+               shape = 21, color = "black", stroke = 0.7,
                size = 8.5, alpha = 0.85) +
     geom_crossbar(data = medM, inherit.aes = FALSE,
                   aes(x = call, y = m, ymin = m, ymax = m),
-                  width = 0.55, linewidth = 1.4, colour = "black", fatten = 0) +
+                  width = 0.55, linewidth = 1.4, color = "black", fatten = 0) +
     scale_fill_subtype() +
     facet_wrap(~ group, ncol = 1) +
     coord_cartesian(ylim = c(0, 1)) +

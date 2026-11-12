@@ -1,37 +1,37 @@
 #!/usr/bin/env Rscript
 # ============================================================
-# 05  Supplementary Figure 2: every compartment against every subtype in
-#     the reconstituted tumours
+# Supplementary Figure 2: every compartment against every subtype in the
+# reconstituted tumors
 #
-# The three pairings shown in Figure 1 are the ones that carry signal;
-# this shows the other thirty-three so the selection is not taken on
-# trust.
+# Nine counted compartment proportions against the four consensusOV
+# probabilities, one point per patient (the mean over that patient's
+# replicate mixtures). Figure 1C shows three of these 36 pairings.
 #
-# Nine compartments against four subtype probabilities, one point per
-# patient, R2 annotated. Panels clearing the threshold are drawn in the
-# compartment colour with a black outline, fit line and bold label; the
-# rest are grey and faded, in the grammar of Fig. 2F and 2G. The grid is
-# drawn by compartment_grid() in 00_helpers.R, shared with S7, S9 and S10.
+# Panel:
 #
-# Composition is counted from the cell annotations, not inferred, so
-# nothing here depends on deconvolution.
+#   S2  4 x 9 grid (subtype rows, compartment columns), R2 of a least
+#       squares fit printed in each panel. Panels with R2 > 0.195 are drawn
+#       in the darker compartment color with a black outline, fit line and
+#       bold label; the rest are faded. Drawn by compartment_grid() in
+#       00_helpers.R.
 #
-# Inputs:
-#   results/simulation/subtypes_native.csv       the whole-tumour build
-#   results/simulation/subtypes_epithelial.csv   defines the patient set
+# Outputs, written to [--out_dir] (default results/supp_fig):
 #
-# Outputs (results/supp_fig):
-#   SuppFig2.png  SuppFig2_stats.tsv  SuppFig2_values.tsv
+#   SuppFig2.png          PNG at 300 dpi
+#   SuppFig2_stats.tsv    per pair: n, R2, slope, Spearman rho, p, BH p
+#   SuppFig2_values.tsv   per patient and pair: proportion and probability
 #
-# Usage (from the repo root):
+# Usage, from the repository root (normally run through 99_run_SuppFigs.R):
+#
 #   Rscript scripts/supp_fig/05_suppfig2_compartment_grid.R \
 #     [--native results/simulation/subtypes_native.csv] \
 #     [--donor_subset results/simulation/subtypes_epithelial.csv] \
 #     [--out_dir results/supp_fig] [--r2_threshold 0.195]
 #
-# --donor_subset restricts to the patients Figure 1 uses, so the two
-# figures describe the same tumours. Pass "none" to use every native
-# patient.
+# Inputs: the native and epithelial subtype tables from the simulation
+# pipeline. --donor_subset restricts to the patients present in the
+# epithelial-only build, the set Figure 1 uses; pass none to keep every
+# native patient.
 # ============================================================
 
 suppressPackageStartupMessages({
@@ -68,16 +68,16 @@ if (!identical(tolower(donor_subset), "none")) {
 
 prob <- d %>% distinct(id, subtype, .keep_all = TRUE) %>%
   group_by(donor, subtype) %>%
-  summarise(prob = mean(values_ov), .groups = "drop") %>%
+  summarize(prob = mean(values_ov), .groups = "drop") %>%
   mutate(subtype = factor(as.character(subtype), levels = subtype_levels))
 
 comp <- d %>% filter(!is.na(ct)) %>%
   distinct(id, cell_type_raw, .keep_all = TRUE) %>%
   group_by(donor, cell_type_raw, ct) %>%
-  summarise(proportion = mean(cell_type_proportion), .groups = "drop") %>%
+  summarize(proportion = mean(cell_type_proportion), .groups = "drop") %>%
   filter(is.finite(proportion)) %>%
   group_by(donor, ct) %>%
-  summarise(proportion = sum(proportion), .groups = "drop")
+  summarize(proportion = sum(proportion), .groups = "drop")
 
 message("[DATA] ", length(unique(prob$donor)), " patients, ",
         length(unique(comp$ct)), " compartments")

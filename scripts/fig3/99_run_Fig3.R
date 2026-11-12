@@ -2,34 +2,51 @@
 # ============================================================
 # Driver: Figure 3
 #
-# Seven plotted panels from five scripts, all reading merged_ALL.csv.
-# Panel A, the cohort table, is drawn by hand.
+# Runs the five Figure 3 plotting scripts. Panel A, the cohort table, is
+# drawn by hand and is not produced here.
 #
-#   B      subtype probability against inferred proportion, binned, for
-#          the three compartments Figs 2 and 4 also focus on
-#   C      the same three pairings as a Spearman correlation within each
-#          cohort, with a bootstrap interval
-#   D      every compartment against every subtype, in the simulated and
-#          the primary tumours
-#   E,F,G  epithelial proportion against all four subtypes: pooled, in
-#          Schildkraut, and in Schildkraut against the expanded reference
-#   H      residuals from a model of subtype probability on all nine
-#          proportions
+#   01_fig3B_binned.R       B      subtype probability against inferred
+#                                  proportion, binned, for fibroblast,
+#                                  monocyte and epithelial cell
+#   02_fig3C_percohort.R    C      the same three pairings as R2 within
+#                                  each cohort, with bootstrap intervals
+#   03_fig3D_heatmap.R      D      every compartment against every
+#                                  subtype, simulated and primary tumors
+#   04_fig3EFG_scatter.R    E,F,G  epithelial proportion against each
+#                                  subtype: all cohorts, Schildkraut, and
+#                                  Schildkraut on the expanded reference
+#   05_fig3H_residual.R     H      residuals from a model of subtype
+#                                  probability on all nine proportions
+#
+# Inputs, checked before anything is plotted:
+#   merged_ALL.csv     primary tumors, from the deconvolution pipeline
+#   Fig2BC_crossovers  the Fig. 2 titration crossovers, so Figure 2 runs
+#                      first
+#   subtypes_empirical the simulated design panel D compares against
+#   the expanded reference of Ivich et al., provided rather than produced
+#                      by either pipeline
 #
 # Usage:
-#   Rscript scripts/fig3/99_run_Fig3.R <out_dir> [merged_ALL] [fig2_dir]
+#   Rscript scripts/fig3/99_run_Fig3.R <out_dir> [merged_ALL] [fig2_dir] [sim_results]
 #
 # Example, from the repository root:
 #   Rscript scripts/fig3/99_run_Fig3.R results/Fig3_composition
 #
-# Panel B reads the crossover positions Figure 2 wrote, so Figure 2 runs
-# first. Panel D reads a simulated design as well as the primary tumours.
+# Arguments:
+#   out_dir      directory for panels and tables, created if absent.
+#                Panels are written inside it as Fig3B.png, Fig3C.png,
+#                Fig3D.png, Fig3EFG.png and Fig3H.png.
+#   merged_ALL   optional; defaults to
+#                data_local/deconvolution/merged/merged_ALL.csv
+#   fig2_dir     optional; where Figure 2 was written, defaults to
+#                results/Fig2_designs
+#   sim_results  optional; defaults to results/simulation
 # ============================================================
 
 args <- commandArgs(trailingOnly = TRUE)
 if (length(args) < 1) {
   cat("\nUsage:\n",
-      "  Rscript 99_run_Fig3.R <out_dir> [merged_ALL] [fig2_dir]\n\n",
+      "  Rscript 99_run_Fig3.R <out_dir> [merged_ALL] [fig2_dir] [sim_results]\n\n",
       "Example:\n",
       "  Rscript 99_run_Fig3.R results/Fig3_composition\n\n", sep = "")
   quit(status = 2, save = "no")
@@ -39,18 +56,37 @@ out_dir  <- args[1]
 merged   <- if (length(args) >= 2) args[2] else
   "data_local/deconvolution/merged/merged_ALL.csv"
 fig2_dir <- if (length(args) >= 3) args[3] else "results/Fig2_designs"
-sim_res  <- "results/simulation"
+sim_res  <- if (length(args) >= 4) args[4] else "results/simulation"
 prefix   <- file.path(out_dir, "Fig3")
 
-# The expanded reference, deconvolved by Ivich et al. Not produced by
-# either pipeline: it was provided, and lives with the other inputs.
+# Find the plotting scripts beside this driver, so the driver works from
+# any working directory (input paths are still relative to where it is
+# run, normally the repository root).
+get_script_dir <- function() {
+  a <- commandArgs(trailingOnly = FALSE)
+  hit <- grep("^--file=", a, value = TRUE)
+  if (length(hit) > 0) return(dirname(normalizePath(sub("^--file=", "", hit[1]))))
+  getwd()
+}
+script <- function(name) {
+  p <- file.path(get_script_dir(), name)
+  if (!file.exists(p)) stop("Not found: ", p)
+  p
+}
+
+# ------------------------------------------------------------
+# Check inputs
+# ------------------------------------------------------------
+# The Schildkraut cohort deconvolved against the fourteen-population
+# reference of Ivich et al. Not produced by either pipeline: it was
+# provided, and lives with the other inputs.
 ivich <- "data_local/deconvolution/instaprism_output_Schildkraut_with_adipocytes_Ivich.xlsx"
 
 need <- c(
-  merged      = merged,
-  crossovers  = file.path(fig2_dir, "Fig2_crossovers.tsv"),
-  simulated   = file.path(sim_res, "subtypes_empirical.csv"),
-  ivich       = ivich)
+  merged     = merged,
+  crossovers = file.path(fig2_dir, "Fig2BC_crossovers.tsv"),
+  simulated  = file.path(sim_res, "subtypes_empirical.csv"),
+  ivich      = ivich)
 
 missing <- need[!file.exists(need)]
 if (length(missing)) {
@@ -72,12 +108,17 @@ if (length(missing)) {
 
 dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
 
-# system2 joins these into a command string, so a value containing a
-# space arrives as two arguments
+# ------------------------------------------------------------
+# Run
+#
+# system2 joins arguments into one command line, so any value containing a
+# space is quoted with q(); otherwise "All cohorts" would arrive as two
+# arguments.
+# ------------------------------------------------------------
 q <- function(x) shQuote(x)
 
-step <- function(label, script, ...) {
-  a <- c(script, ...)
+step <- function(label, ...) {
+  a <- c(...)
   message("\n", strrep("=", 64))
   message("[STEP] ", label)
   message("[RUN]  Rscript ", paste(a, collapse = " "))
@@ -86,57 +127,46 @@ step <- function(label, script, ...) {
   if (!identical(st, 0L)) stop("Failed at: ", label, " (exit ", st, ")")
 }
 
-# ---- B ----
 step("Fig 3B: subtype probability against inferred proportion",
-     "scripts/fig3/01_fig3B_binned.R",
+     script("01_fig3B_binned.R"),
      "--merged",     merged,
      "--crossovers", need[["crossovers"]],
      "--out_prefix", paste0(prefix, "B"))
 
-# ---- C ----
-# The pairings name the compartment as it appears in merged_ALL.csv,
-# where the epithelial compartment is still called malignant.
+# Compartments are named as in merged_ALL.csv, where the epithelial
+# compartment is "malignant".
 step("Fig 3C: the same pairings within each cohort",
-     "scripts/fig3/02_fig3C_percohort.R",
+     script("02_fig3C_percohort.R"),
      "--merged",     merged,
-     "--pairs",      q("Fibroblast:MES,Monocyte:IMR,malignant:DIF"),
+     "--pairs",      "fibroblast:MES,monocyte:IMR,malignant:DIF",
      "--out_prefix", paste0(prefix, "C"))
 
-# ---- D ----
-# Both panels are drawn by one call so the colour scale is shared,
-# computed from max(|rho|) across the two. Drawn separately they would
-# each get their own scale and could not be compared.
+# Both heatmaps in one call, so they share one color scale.
 step("Fig 3D: every compartment against every subtype",
-     "scripts/fig3/03_fig3D_heatmap.R",
+     script("03_fig3D_heatmap.R"),
      "--in1",     need[["simulated"]],
-     "--label1",  q("Simulated tumors"),
+     "--label1",  q("Simulated Tumors"),
      "--in2",     merged,
-     "--label2",  q("Real-world tumors"),
+     "--label2",  q("Primary Tumors"),
      "--out_png", paste0(prefix, "D.png"))
 
-# ---- E, F, G ----
-#
-# One call, three rows. The script builds them as a single figure with a
-# shared axis because that is what makes them readable: row 2 differs
-# from row 1 by cohort only, and row 3 from row 2 by reference only, so
-# each row isolates one thing. Drawn separately they would each get their
-# own scale and the comparison would be by eye.
+# E, F and G in one call, written as three rows of one image. The script
+# adds n to the titles of the first two rows.
 step("Figs 3E, 3F and 3G: epithelial proportion against subtype",
-     "scripts/fig3/04_fig3EFG_scatter.R",
+     script("04_fig3EFG_scatter.R"),
      "--merged",         merged,
      "--focal",          "malignant",
      "--label",          q("All cohorts"),
      "--alt_cohort",     "SCHILDKRAUT",
      "--cohort_label",   q("Schildkraut"),
      "--alt_instaprism", ivich,
-     "--alt_label",      q("Schildkraut, expanded reference"),
+     "--alt_label",      q("Schildkraut, expanded reference (Ivich et al.)"),
      "--out_prefix",     paste0(prefix, "EFG"))
 
-# ---- H ----
 step("Fig 3H: residuals from the composition model",
-     "scripts/fig3/05_fig3H_residual.R",
+     script("05_fig3H_residual.R"),
      "--merged",     merged,
      "--out_prefix", paste0(prefix, "H"))
 
 message("\nFigure 3 complete. Panels written to: ", out_dir)
-message("Panel A, the cohort table, is drawn by hand.")
+message("Panel 3A, the cohort table, is drawn by hand.")

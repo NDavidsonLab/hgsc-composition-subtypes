@@ -1,37 +1,35 @@
 #!/usr/bin/env python3
 # ============================================================
-# 01  Build an annotated h5ad from the GSE217517 single-cell data
+# Supplementary Figure 5 preparation: annotated h5ad from GSE217517
 #
-# The second-reference titration needs an h5ad whose `labels` column uses
-# the same nine compartment names as the primary reference, so that
-# simulate_designs.py runs on both without special cases.
+# Builds the second single-cell reference for the GSE217517 strip row in
+# Fig. S5A. Its `labels` column uses the same nine compartment names as the
+# primary reference, so simulate_designs.py runs on both unchanged.
 #
 # Loading and label mapping follow 01_make_pseudobulks_GSE217517.R: a
 # per-sample matrix, barcodes and features, a per-sample
 # <sample>_labels.txt with Barcode and cellType, and a top-level
-# simplified_labels.tsv giving Simplified and Original. The nine
-# standardised labels are then renamed into the vocabulary
-# simulate_designs.py expects. The exact lookup matches that script; the
-# fuzzy fallback is reordered so compound labels land correctly (see
-# FUZZY), which changes nothing for labels the exact lookup already hits.
+# simplified_labels.tsv giving Simplified and Original. Labels are mapped
+# to the nine compartments by an exact lookup, then by the ordered patterns
+# in FUZZY, then renamed into the vocabulary simulate_designs.py expects.
 #
-# Input is not produced by any pipeline in this repository. The data sit
-# outside the repo and are mounted into the container, e.g.
+# Input: the GSE217517 data, which sit outside the repository and are
+# mounted into the container, e.g.
 #   -v /local/storage/projects/identifiability/data/GSE217517_CTSE:/refs/GSE217517:ro
 #
-# Output sits beside the primary reference, so the titration reads both
-# from the same place:
+# Output:
 #   data_local/simulation/SingleCell_GSE217517.h5ad
 #
-# Usage (from the repo root):
+# Usage, from the repository root (normally run through 99_run_SuppFigs.R
+# with --build_gse217517):
+#
 #   python3 scripts/supp_fig/01_build_h5ad_GSE217517.py \
-#     --data_dir /refs/GSE217517 [--inspect]
+#     --data_dir /refs/GSE217517 [--inspect] [--gene_col ensembl]
 #
-# --inspect stops after reporting how every original label mapped. Read
-# it before building: a label that falls through to NA is a compartment
-# silently missing from the titration.
+# --inspect reports how every original label mapped and stops. A label
+# that maps to nothing is a compartment missing from the titration.
 #
-# Nothing here is random, so no seed is set.
+# Nothing here is random.
 # ============================================================
 
 import argparse
@@ -48,7 +46,7 @@ import anndata as ad
 
 DEFAULT_OUT = "data_local/simulation/SingleCell_GSE217517.h5ad"
 
-# the nine standardised labels, renamed into the primary reference's
+# the nine standardized labels, renamed into the primary reference's
 # vocabulary so simulate_designs.py needs no changes
 STD_TO_BUDDI = {
     "malignant":   "Ovarian.cancer.cell",

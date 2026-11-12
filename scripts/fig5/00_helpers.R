@@ -1,56 +1,81 @@
-# scripts/fig5/00_helpers.R
+# ============================================================
+# Figure 5: shared helpers
+#
+# Sourced by every Figure 5 script (01 to 04 and 06); not run on its own.
+# The functions in the last section are not used by the Figure 5 scripts
+# themselves and are kept for the Fig. S13 and S14 scripts. Check those
+# before removing any of them.
+# ============================================================
+
 suppressPackageStartupMessages({
   library(data.table)
   library(ggplot2)
-  library(matrixStats)
-  library(irlba)
-  library(nnet)
+  library(matrixStats)   # rowSds, rowMads
+  library(irlba)         # prcomp_irlba, for the per-fold PCA
+  library(nnet)          # multinom
 })
 
-# RF backend detection (used by LODO script)
+# ------------------------------------------------------------
+# Random forest backend
+#
+# ranger is used when installed, otherwise randomForest; 03_lodo_models.R
+# records which one ran in its performance table. The Methods name
+# randomForest (v4.7-1.2).
+# ------------------------------------------------------------
 has_ranger <- requireNamespace("ranger", quietly = TRUE)
 has_rf     <- requireNamespace("randomForest", quietly = TRUE)
-if (!has_ranger && !has_rf) {
+if (!has_ranger && !has_rf)
   stop("Need either 'ranger' or 'randomForest' installed for random forest models.")
-}
+RF_BACKEND <- if (has_ranger) "ranger" else "randomForest"
 
-# ----------------------------
+# ------------------------------------------------------------
 # Small utilities
-# ----------------------------
+# ------------------------------------------------------------
+
+# Backtick a column name for use in a formula (names contain spaces).
 bt <- function(x) paste0("`", x, "`")
 coerce_numeric <- function(x) suppressWarnings(as.numeric(as.character(x)))
 
+# Dataset names differ between the expression files and merged_ALL.csv
+# ("TCGA.RNASeqV2_eset" against "TCGA_RNASeqV2"), so both sides are put in
+# one canonical form before joining, as in scripts/fig4/01_pca.R.
 canon_dataset <- function(x) {
-  x <- as.character(x)
-  x <- gsub("\\.", "_", x)
-  x <- gsub("_eset$", "", x)
-  trimws(x)
+  x <- as.character(x); x <- gsub("\\.", "_", x); x <- gsub("_eset$", "", x); trimws(x)
 }
 canon_sample <- function(x) trimws(as.character(x))
 
+# Some sample ids carry their dataset as a prefix; strip it.
 strip_dataset_prefix <- function(sample, dataset) {
   s  <- trimws(as.character(sample))
   ds <- as.character(dataset)
-
   s <- mapply(function(si, dsi) sub(paste0("^", dsi, "[_.]"), "", si), s, ds, USE.NAMES = FALSE)
-  ds_us <- canon_dataset(ds)
-  s <- mapply(function(si, dsi) sub(paste0("^", dsi, "[_.]"), "", si), s, ds_us, USE.NAMES = FALSE)
-
+  s <- mapply(function(si, dsi) sub(paste0("^", dsi, "[_.]"), "", si), s, canon_dataset(ds),
+              USE.NAMES = FALSE)
   trimws(s)
 }
 
-pick_col <- function(nms, candidates) {
-  nms_l <- tolower(nms)
-  cand_l <- tolower(candidates)
-  hit <- match(cand_l, nms_l)
-  hit <- hit[!is.na(hit)]
-  if (length(hit)) return(hit[1])
-  NA_integer_
+# Cohort names as they appear in the figures: accessions, except
+# Schildkraut and the two TCGA platforms (as in Figs. 3A and 3C).
+COHORT_LABELS <- c(SCHILDKRAUT     = "Schildkraut",
+                   TCGA_microarray = "TCGA (array)",
+                   TCGA_RNASeqV2   = "TCGA (RNA-seq)",
+                   E_MTAB_386      = "E-MTAB-386")
+cohort_label <- function(ds) {
+  ds <- as.character(ds)
+  ifelse(ds %in% names(COHORT_LABELS), COHORT_LABELS[ds], ds)
 }
 
-# ----------------------------
-# Metrics
-# ----------------------------
+# Index of the first column whose name matches one of the candidates,
+# ignoring case.
+pick_col <- function(nms, candidates) {
+  hit <- match(tolower(candidates), tolower(nms))
+  hit <- hit[!is.na(hit)]
+  if (length(hit)) hit[1] else NA_integer_
+}
+
+# ------------------------------------------------------------
+# Classification metrics
+# ------------------------------------------------------------
 balanced_accuracy <- function(y_true, y_pred, classes) {
   y_true <- factor(y_true, levels = classes)
   y_pred <- factor(y_pred, levels = classes)
@@ -83,9 +108,161 @@ macro_f1 <- function(y_true, y_pred, classes) {
   mean(f1s, na.rm = TRUE)
 }
 
-# ----------------------------
-# Residualization + partial eta^2
-# ----------------------------
+# ------------------------------------------------------------
+# Expression processing, the same rules as scripts/fig4/01_pca.R
+# ------------------------------------------------------------
+clean_gene_ids <- function(g) {
+  g <- gsub("^X", "", g)
+  g <- gsub("\\.\\d+$", "", g)
+  g
+}
+
+# Linear-scale data are detected by magnitude: log-scale expression
+# essentially never exceeds about 30.
+should_log1p_mag <- function(mat) {
+  vals <- as.numeric(mat[seq_len(min(nrow(mat), 500)), seq_len(min(ncol(mat), 100))])
+  vals <- vals[is.finite(vals)]
+  if (!length(vals)) return(FALSE)
+  quantile(vals, 0.99, na.rm = TRUE) > 50 || max(vals, na.rm = TRUE) > 1000
+}
+
+# Quantile normalization within a cohort: every sample is put on that
+# cohort's mean sorted distribution.
+quantile_normalize <- function(mat) {
+  ranks <- apply(mat, 2, function(v) rank(v, na.last = "keep", ties.method = "average"))
+  ref <- rowMeans(apply(mat, 2, function(v) sort(v, na.last = TRUE)), na.rm = TRUE)
+  out <- apply(ranks, 2, function(r) {
+    ok <- !is.na(r); v <- rep(NA_real_, length(r))
+    v[ok] <- approx(seq_along(ref), ref, xout = r[ok], rule = 2)$y
+    v
+  })
+  dimnames(out) <- dimnames(mat)
+  out
+}
+
+zscore_genes <- function(mat) {
+  mu <- rowMeans(mat, na.rm = TRUE)
+  sdv <- matrixStats::rowSds(mat, na.rm = TRUE)
+  sdv[sdv == 0 | !is.finite(sdv)] <- NA
+  z <- (mat - mu) / sdv
+  z[!is.finite(z)] <- 0
+  z
+}
+
+read_expr_any <- function(path) {
+  bn <- basename(path)
+  sep <- "\t"
+  if (grepl("\\.csv(\\.(gz|bgz))?$", bn, ignore.case = TRUE)) sep <- ","
+  df <- fread(path, sep = sep, header = TRUE)
+  rn <- df[[1]]
+  mat <- as.matrix(df[, -1, with = FALSE])
+  rownames(mat) <- rn
+  storage.mode(mat) <- "numeric"
+  mat
+}
+
+# Expression matrix files are named bulk_data_<cohort> or
+# expression_<cohort>; the matching *_meta_* files are not matrices.
+is_expr_matrix_file <- function(bn) {
+  is_matrix <- grepl("^(bulk_data|expression)_", bn)
+  is_meta   <- grepl("^(bulk_meta|expression_meta)_", bn)
+  has_ext   <- grepl("\\.(tsv|csv|txt)(\\.(gz|bgz))?$", bn, ignore.case = TRUE)
+  is_matrix && !is_meta && has_ext
+}
+
+get_dataset_id_raw <- function(path) {
+  bn <- basename(path)
+  x <- sub("^(bulk_data|expression)_", "", bn)
+  x <- sub("\\.(tsv|csv|txt)(\\.(gz|bgz))?$", "", x)
+  x
+}
+
+# ------------------------------------------------------------
+# TCGA patients across platforms
+#
+# Holding out one TCGA platform must not leave the same patient in the
+# training set through the other. The Figure 4 sample set already keeps
+# one profile per TCGA patient, so in practice this removes nothing; the
+# LODO loop reports the count so a regression would be visible.
+# ------------------------------------------------------------
+extract_tcga_patient_id <- function(x) {
+  x <- as.character(x)
+  x <- trimws(x)
+  x[x == ""] <- NA_character_
+
+  out <- rep(NA_character_, length(x))
+
+  # match TCGA.xx.xxxx or TCGA-xx-xxxx anywhere in the string
+  m <- regexpr("TCGA[.-][A-Za-z0-9]{2}[.-][A-Za-z0-9]{4}", x,
+               ignore.case = TRUE, perl = TRUE)
+
+  hit <- m > 0
+  if (any(hit)) {
+    out[hit] <- regmatches(x, m)
+    out[hit] <- gsub("\\.", "-", out[hit])
+    out[hit] <- toupper(out[hit])
+  }
+
+  out
+}
+
+drop_overlap_patients_from_training <- function(train_df, test_df, patient_map_dt = NULL) {
+  train_df <- data.table::as.data.table(data.table::copy(train_df))
+  test_df  <- data.table::as.data.table(data.table::copy(test_df))
+
+  if (!("sample_key" %in% names(train_df))) stop("train_df must contain sample_key")
+  if (!("sample_key" %in% names(test_df)))  stop("test_df must contain sample_key")
+
+  train_df[, patient_id := extract_tcga_patient_id(sample_key)]
+  test_df[,  patient_id := extract_tcga_patient_id(sample_key)]
+
+  holdout_patients <- unique(test_df$patient_id)
+  holdout_patients <- holdout_patients[!is.na(holdout_patients)]
+
+  if (length(holdout_patients) == 0) {
+    return(list(
+      train_df = train_df[, !"patient_id"],
+      test_df = test_df[, !"patient_id"],
+      n_holdout_patients = 0L,
+      n_train_removed = 0L
+    ))
+  }
+
+  n_before <- nrow(train_df)
+  train_df_filt <- train_df[is.na(patient_id) | !(patient_id %in% holdout_patients)]
+  n_removed <- n_before - nrow(train_df_filt)
+
+  list(
+    train_df = train_df_filt[, !"patient_id"],
+    test_df = test_df[, !"patient_id"],
+    n_holdout_patients = length(holdout_patients),
+    n_train_removed = n_removed
+  )
+}
+
+# ============================================================
+# Not used by the Figure 5 scripts; kept for the Fig. S13 and S14
+# scripts. Check those before removing.
+# ============================================================
+
+# Older log-scale test (mostly integers and a large 99th percentile). It
+# misses salmon estimates, so should_log1p_mag() above replaced it.
+should_log1p <- function(mat) {
+  vals <- as.numeric(mat[seq_len(min(nrow(mat), 200)), seq_len(min(ncol(mat), 50))])
+  vals <- vals[is.finite(vals)]
+  if (length(vals) == 0) return(FALSE)
+  frac_int <- mean(abs(vals - round(vals)) < 1e-6)
+  q99 <- as.numeric(quantile(vals, 0.99, na.rm = TRUE))
+  (frac_int > 0.8 && q99 > 50)
+}
+
+top_by_mad <- function(mat, top_n = 5000) {
+  if (top_n <= 0) return(rownames(mat))
+  mads <- matrixStats::rowMads(mat, na.rm = TRUE)
+  o <- order(mads, decreasing = TRUE)
+  rownames(mat)[o[seq_len(min(top_n, length(o)))]]
+}
+
 residualize <- function(df, y_col, x_cols, add_dataset = TRUE, drop_last = TRUE) {
   d <- df[, c("dataset", y_col, x_cols), with = FALSE]
   keep <- is.finite(d[[y_col]])
@@ -120,91 +297,6 @@ partial_eta2_term <- function(fit_full, term) {
     df_term = df.residual(fit_red) - df.residual(fit_full),
     df_error = df.residual(fit_full)
   )
-}
-
-# ----------------------------
-# Expression helpers
-# ----------------------------
-clean_gene_ids <- function(g) {
-  g <- gsub("^X", "", g)
-  g <- gsub("\\.\\d+$", "", g)
-  g
-}
-
-should_log1p <- function(mat) {
-  vals <- as.numeric(mat[seq_len(min(nrow(mat), 200)), seq_len(min(ncol(mat), 50))])
-  vals <- vals[is.finite(vals)]
-  if (length(vals) == 0) return(FALSE)
-  frac_int <- mean(abs(vals - round(vals)) < 1e-6)
-  q99 <- as.numeric(quantile(vals, 0.99, na.rm = TRUE))
-  (frac_int > 0.8 && q99 > 50)
-}
-
-zscore_genes <- function(mat) {
-  mu <- rowMeans(mat, na.rm = TRUE)
-  sdv <- matrixStats::rowSds(mat, na.rm = TRUE)
-  sdv[sdv == 0 | !is.finite(sdv)] <- NA
-  z <- (mat - mu) / sdv
-  z[!is.finite(z)] <- 0
-  z
-}
-
-top_by_mad <- function(mat, top_n = 5000) {
-  if (top_n <= 0) return(rownames(mat))
-  mads <- matrixStats::rowMads(mat, na.rm = TRUE)
-  o <- order(mads, decreasing = TRUE)
-  rownames(mat)[o[seq_len(min(top_n, length(o)))]]
-}
-
-read_expr_any <- function(path) {
-  bn <- basename(path)
-  sep <- "\t"
-  if (grepl("\\.csv(\\.(gz|bgz))?$", bn, ignore.case = TRUE)) sep <- ","
-  df <- fread(path, sep = sep, header = TRUE)
-  rn <- df[[1]]
-  mat <- as.matrix(df[, -1, with = FALSE])
-  rownames(mat) <- rn
-  storage.mode(mat) <- "numeric"
-  mat
-}
-
-is_expr_matrix_file <- function(bn) {
-  is_matrix <- grepl("^(bulk_data|expression)_", bn)
-  is_meta   <- grepl("^(bulk_meta|expression_meta)_", bn)
-  has_ext   <- grepl("\\.(tsv|csv|txt)(\\.(gz|bgz))?$", bn, ignore.case = TRUE)
-  is_matrix && !is_meta && has_ext
-}
-
-get_dataset_id_raw <- function(path) {
-  bn <- basename(path)
-  x <- sub("^(bulk_data|expression)_", "", bn)
-  x <- sub("\\.(tsv|csv|txt)(\\.(gz|bgz))?$", "", x)
-  x
-}
-
-# ------------------------------------------------------------
-# TCGA patient-overlap helpers
-# ------------------------------------------------------------
-
-extract_tcga_patient_id <- function(x) {
-  x <- as.character(x)
-  x <- trimws(x)
-  x[x == ""] <- NA_character_
-
-  out <- rep(NA_character_, length(x))
-
-  # match TCGA.xx.xxxx or TCGA-xx-xxxx anywhere in the string
-  m <- regexpr("TCGA[.-][A-Za-z0-9]{2}[.-][A-Za-z0-9]{4}", x,
-               ignore.case = TRUE, perl = TRUE)
-
-  hit <- m > 0
-  if (any(hit)) {
-    out[hit] <- regmatches(x, m)
-    out[hit] <- gsub("\\.", "-", out[hit])
-    out[hit] <- toupper(out[hit])
-  }
-
-  out
 }
 
 build_tcga_patient_map_from_file <- function(infile) {
@@ -280,43 +372,7 @@ build_tcga_patient_map_from_file <- function(infile) {
   dt
 }
 
-drop_overlap_patients_from_training <- function(train_df, test_df, patient_map_dt = NULL) {
-  train_df <- data.table::as.data.table(data.table::copy(train_df))
-  test_df  <- data.table::as.data.table(data.table::copy(test_df))
-
-  if (!("sample_key" %in% names(train_df))) stop("train_df must contain sample_key")
-  if (!("sample_key" %in% names(test_df)))  stop("test_df must contain sample_key")
-
-  train_df[, patient_id := extract_tcga_patient_id(sample_key)]
-  test_df[,  patient_id := extract_tcga_patient_id(sample_key)]
-
-  holdout_patients <- unique(test_df$patient_id)
-  holdout_patients <- holdout_patients[!is.na(holdout_patients)]
-
-  if (length(holdout_patients) == 0) {
-    return(list(
-      train_df = train_df[, !"patient_id"],
-      test_df = test_df[, !"patient_id"],
-      n_holdout_patients = 0L,
-      n_train_removed = 0L
-    ))
-  }
-
-  n_before <- nrow(train_df)
-  train_df_filt <- train_df[is.na(patient_id) | !(patient_id %in% holdout_patients)]
-  n_removed <- n_before - nrow(train_df_filt)
-
-  list(
-    train_df = train_df_filt[, !"patient_id"],
-    test_df = test_df[, !"patient_id"],
-    n_holdout_patients = length(holdout_patients),
-    n_train_removed = n_removed
-  )
-}
-
-# ----------------------------
-# ROC helpers (one-vs-rest) + fold averaging
-# ----------------------------
+# ROC curves, one subtype against the rest, and averaging across folds.
 roc_from_scores <- function(y_true_bin, score) {
   ok <- is.finite(score) & !is.na(y_true_bin)
   y <- y_true_bin[ok]

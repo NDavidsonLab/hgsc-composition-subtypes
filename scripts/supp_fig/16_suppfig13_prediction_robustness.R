@@ -1,63 +1,54 @@
 #!/usr/bin/env Rscript
 # ============================================================
-# 16  Supplementary Figure 13: the prediction result is not an artifact of
-#     the feature set, the model class, or chance
+# Supplementary Figure 13: leave-one-dataset-out prediction with other
+# features, another model, shuffled labels and gene subsets
 #
-# Figure 5 reports a composition-only multinomial model. This shows what
-# happens when the features change, when the model class changes, and
-# when the labels are destroyed, so the reported performance has
-# something to be compared against.
+# Panels, held-out AUC per subtype; in S13A, B and D the mean across
+# held-out cohorts with mean +/- 1 SD, individual cohorts in gray:
 #
-# Panels:
-#   A  leave-one-dataset-out AUC per subtype for three feature sets:
-#      composition alone, expression principal components alone, and
-#      both. If composition alone matches both, the components add
-#      nothing the proportions do not already carry.
-#   B  the same, multinomial against random forest, composition only.
-#      The random forest arm was dropped from Fig. 5 and is reported
-#      here rather than left unmentioned.
-#   C  a within-cohort permutation null. Subtype labels are shuffled
-#      inside each cohort, so class prevalence and cohort structure are
-#      preserved and only the link between composition and label is
-#      destroyed, then the composition model is refitted under
-#      leave-one-dataset-out. The observed AUC is drawn against that
-#      distribution.
-#   D  all genes, published marker genes, and non-marker genes. Within
-#      each fold a PCA is fitted on the training samples restricted to
-#      that gene set and projected onto the held-out cohort, then the
-#      multinomial model is fitted on those components, so the three
-#      arms differ only in which genes were available. The marker list
-#      is Supplementary Table 4 of the single-cell reference and is
-#      defined below.
+#   S13A  multinomial model, three feature sets: composition, expression
+#         PCs, and both
+#   S13B  composition only, multinomial against random forest
+#   S13C  composition only, observed mean AUC against a permutation null:
+#         labels shuffled within each cohort, then the leave-one-dataset-out
+#         fit repeated (--n_perm times); gray points are permutations
+#   S13D  multinomial on within-fold expression PCs computed from all
+#         genes, from published marker genes only (Supplementary Table 4 of
+#         Vazquez-Garcia et al. 2022, listed below), or from all other
+#         genes
 #
-# Every AUC in every panel is computed by one function, one versus rest
-# per subtype within each held-out cohort, so the panels are directly
-# comparable. The function is roc_from_scores from scripts/fig5/00_helpers.R,
-# loaded into its own environment so it cannot collide with the helpers
-# of this directory.
+# Every AUC is one-vs-rest within a held-out cohort, by roc_from_scores
+# from scripts/fig5/00_helpers.R (loaded into its own environment so its
+# other functions cannot clash with this directory's helpers).
 #
-# Inputs (results/Fig5_prediction, from scripts/fig5):
-#   LODO_all_probabilities.tsv          panels A and B
-#   objects/inputs_exprz_dt.rds         panels C and D, which refit
+# Outputs, written to [--out_dir] (default results/supp_fig):
 #
-# Outputs (results/supp_fig):
-#   SuppFig13A.png  SuppFig13B.png  SuppFig13C.png  SuppFig13D.png
-#   SuppFig13AB_AUC_by_fold.tsv
-#   SuppFig13C_permutation_null_seed<seed>_n<n_perm>.tsv   cache
-#   SuppFig13D_AUC_gene_sets_seed<seed>.tsv                cache
-#   SuppFig13D_marker_genes_used.tsv
+#   SuppFig13A.png to SuppFig13D.png            PNG at 300 dpi
+#   SuppFig13AB_AUC_by_fold.tsv                 per algorithm, model,
+#                                               held-out cohort and subtype
+#   SuppFig13C_permutation_null_seed<s>_n<n>.tsv  per permutation, cohort
+#                                               and subtype (cache)
+#   SuppFig13D_AUC_gene_sets_seed<s>.tsv        per gene set, cohort and
+#                                               subtype (cache)
+#   SuppFig13D_marker_genes_used.tsv            markers present in the data
 #
-# Usage (from the repo root):
+# Usage, from the repository root (normally run through 99_run_SuppFigs.R):
+#
 #   Rscript scripts/supp_fig/16_suppfig13_prediction_robustness.R \
 #     [--fig5_dir results/Fig5_prediction] [--n_perm 200] \
 #     [--n_geneset_pcs 10] [--force_perm] [--force_genesets] \
 #     [--out_dir results/supp_fig]
 #
-# C and D refit the model many times, so each is cached and reused on the
-# next run. The seed and permutation count are in the cache names, and a
-# cache older than objects/inputs_exprz_dt.rds is ignored, so changing
-# either setting or rerunning Fig. 5 computes afresh rather than reusing
-# a stale null. --force_perm and --force_genesets recompute regardless.
+# Inputs, from scripts/fig5 (in --fig5_dir):
+#   LODO_all_probabilities.tsv    from 03_lodo_models.R; S13A and S13B
+#   objects/inputs_exprz_dt.rds   from 01_build_inputs.R; S13C and S13D,
+#                                 which refit
+#
+# S13C and S13D refit many times, so each is cached. The seed and
+# permutation count are in the cache names, and a cache older than
+# inputs_exprz_dt.rds is ignored; --force_perm and --force_genesets
+# recompute regardless. Seed 302 is set for the permutations, the fold
+# PCAs and the jitter in S13C.
 # ============================================================
 
 suppressPackageStartupMessages({
@@ -85,7 +76,7 @@ if (!exists("roc_from_scores", envir = .fig5_env, inherits = FALSE))
 roc_from_scores <- get("roc_from_scores", envir = .fig5_env)
 
 INK  <- "black"
-RULE <- "grey15"
+RULE <- "gray15"
 
 has_flag <- function(n) any(commandArgs(trailingOnly = TRUE) == paste0("--", n))
 
@@ -101,17 +92,17 @@ if (!dir.exists(fig5_dir)) stop("Not found: ", fig5_dir,
                                  "\n  It is built by scripts/fig5.", call. = FALSE)
 dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
 
-# th_dot, copied from 05_fig5B_roc_meanSD_and_SuppTableS8.R so these
-# panels and Fig. 5B are the same object at the same scale
+# th_dot, as in scripts/fig5/04_fig5BCDE_performance.R, so these panels
+# match Fig. 5B at the same size
 th_dot <- theme_classic(base_size = 28) +
-  theme(panel.border = element_rect(fill = NA, colour = RULE, linewidth = 1.1),
-        axis.line = element_line(linewidth = 1.1, colour = RULE),
-        axis.ticks = element_line(linewidth = 1.1, colour = RULE),
+  theme(panel.border = element_rect(fill = NA, color = RULE, linewidth = 1.1),
+        axis.line = element_line(linewidth = 1.1, color = RULE),
+        axis.ticks = element_line(linewidth = 1.1, color = RULE),
         axis.ticks.y = element_blank(),
         axis.title.y = element_blank(),
-        axis.text = element_text(size = 26, colour = INK),
-        axis.text.x = element_text(size = 22, colour = INK),
-        axis.title.x = element_text(size = 22, colour = INK),
+        axis.text = element_text(size = 26, color = INK),
+        axis.text.x = element_text(size = 22, color = INK),
+        axis.title.x = element_text(size = 22, color = INK),
         legend.position = "none",
         plot.margin = margin(6, 10, 6, 4))
 
@@ -125,7 +116,7 @@ th_legend <- theme(legend.position = "top",
                    legend.box.spacing = unit(2, "pt"),
                    legend.key.height = unit(0.9, "lines"),
                    legend.key.width = unit(1.1, "lines"),
-                   legend.text = element_text(size = 14, colour = INK))
+                   legend.text = element_text(size = 14, color = INK))
 
 SHAPES2 <- c(21, 24)
 SHAPES3 <- c(21, 24, 22)
@@ -198,8 +189,8 @@ if (is.na(comp_model))
 
 MODEL_LABEL <- c("comp" = "Composition", "expr" = "Expression PCs",
                  "both" = "Composition + PCs")
-# 04 already writes display names: "Composition", "Expression PCs" and
-# "Props + Expression PCs". The combined arm has to be tested first, since
+# scripts/fig5/03_lodo_models.R writes "Composition", "Expression PCs"
+# and "Props + Expression PCs". The combined arm has to be tested first, since
 # it contains both the composition and the expression keywords and would
 # otherwise be absorbed into whichever is checked earlier.
 pretty_model <- function(x) {
@@ -227,10 +218,10 @@ save_tsv(auc_all, "SuppFig13AB_AUC_by_fold", out_dir)
 # ------------------------------------------------------------
 # One builder for the three arm-comparison panels
 #
-# Fold values in light grey behind, the mean per subtype and arm in the
-# subtype colour, arms separated by shape as in Fig. 5E. Error bars span
-# the mean plus and minus one standard deviation across folds, matching
-# how Fig. 5B summarises the same quantity.
+# Fold values in light gray behind, the mean per subtype and arm in the
+# subtype color, arms separated by shape as in Fig. 5E. Error bars span
+# the mean plus and minus one standard deviation across folds (Fig. 5B
+# uses a 95% CI over folds instead).
 # ------------------------------------------------------------
 arm_panel <- function(dat, arm_col, arm_levels, xlab) {
   dat <- copy(dat)
@@ -245,14 +236,14 @@ arm_panel <- function(dat, arm_col, arm_levels, xlab) {
   shp <- if (length(arm_levels) <= 2) SHAPES2 else SHAPES3
 
   p <- ggplot(sm, aes(mean_auc, subtype, shape = arm)) +
-    geom_vline(xintercept = 0.5, linetype = "dashed", colour = "grey55",
+    geom_vline(xintercept = 0.5, linetype = "dashed", color = "gray55",
                linewidth = 1.1) +
-    geom_point(data = dat, aes(AUC, subtype), colour = "grey70",
+    geom_point(data = dat, aes(AUC, subtype), color = "gray70",
                size = 3.4, alpha = 0.85, inherit.aes = FALSE) +
     geom_errorbar(aes(xmin = lo, xmax = hi), orientation = "y", width = 0.24,
-                  colour = INK, linewidth = 1.2,
+                  color = INK, linewidth = 1.2,
                   position = position_dodge(width = 0.55)) +
-    geom_point(aes(fill = subtype), size = 6.6, colour = INK, stroke = 1.1,
+    geom_point(aes(fill = subtype), size = 6.6, color = INK, stroke = 1.1,
                position = position_dodge(width = 0.55)) +
     scale_fill_manual(values = subtype_colors, guide = "none") +
     scale_shape_manual(values = shp, name = NULL) +
@@ -328,8 +319,8 @@ if (cache_ok(perm_file) && !force_perm) {
     prop_cols <- obj$prop_cols
     cls <- obj$classes
 
-    # the same reference compartment 03 and 04 drop, since the nine
-    # proportions sum to one and the full set is rank deficient
+    # endothelial cell left out as the reference, as in
+    # scripts/fig5/03_lodo_models.R, since the nine proportions sum to one
     omit <- prop_cols[grepl("endoth", prop_cols, ignore.case = TRUE)]
     prop_use <- setdiff(prop_cols, omit)
     message("[PERM] ", length(prop_use), " composition covariates; ",
@@ -385,7 +376,7 @@ if (cache_ok(perm_file) && !force_perm) {
 pC <- NULL
 if (!is.null(perm_dt) && nrow(perm_dt)) {
   # one value per permutation: the mean across folds, matching how the
-  # observed value is summarised
+  # observed value is summarized
   perm_mean <- perm_dt[, .(AUC = mean(AUC)), by = .(perm, subtype)]
   obs_mean <- b_dt[algorithm_lab == "Multinomial",
                    .(AUC = mean(AUC)), by = subtype]
@@ -412,12 +403,12 @@ if (!is.null(perm_dt) && nrow(perm_dt)) {
   obs_mean[, subtype := factor(subtype, levels = rev(classes))]
 
   pC <- ggplot(obs_mean, aes(AUC, subtype)) +
-    geom_vline(xintercept = 0.5, linetype = "dashed", colour = "grey55",
+    geom_vline(xintercept = 0.5, linetype = "dashed", color = "gray55",
                linewidth = 1.1) +
-    geom_point(data = perm_mean, aes(AUC, subtype), colour = "grey70",
+    geom_point(data = perm_mean, aes(AUC, subtype), color = "gray70",
                size = 3.0, alpha = 0.5,
                position = position_jitter(height = 0.16, width = 0, seed = SEED)) +
-    geom_point(aes(fill = subtype), shape = 21, size = 8.0, colour = INK,
+    geom_point(aes(fill = subtype), shape = 21, size = 8.0, color = INK,
                stroke = 1.1) +
     scale_fill_manual(values = subtype_colors, guide = "none") +
     scale_x_continuous(limits = c(0.4, 1), breaks = c(0.5, 0.75, 1),
@@ -431,10 +422,8 @@ if (!is.null(perm_dt) && nrow(perm_dt)) {
 # D: gene sets
 #
 # Published cell type markers from Supplementary Table 4 of
-# Vazquez-Garcia et al., Nature 2022, the same reference the
-# reconstituted tumors are drawn from. If subtype is recoverable from
-# the genes those markers exclude, the label is not carried by canonical
-# marker expression.
+# Vazquez-Garcia et al., Nature 2022, the single-cell reference the
+# reconstituted tumors are drawn from.
 # ------------------------------------------------------------
 MARKER_GENES_PUBLISHED <- unique(c(
   # B cell

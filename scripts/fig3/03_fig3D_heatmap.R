@@ -1,388 +1,259 @@
 #!/usr/bin/env Rscript
 # ============================================================
-# Spearman correlation heatmap: subtype signal vs cell-type proportions
+# Figure 3D: every compartment against every subtype, simulated and
+# primary tumors
 #
-# Replaces BOTH of the earlier scripts:
-#   - plot_Subtype_vs_CellType_Spearman_Heatmap.R  (single panel, but only
-#     accepted a pre-computed subtype/cell_type/rho table, which nothing
-#     in the pipeline produces)
-#   - plot_SpearmanHeatmap_fromMergedLong.R        (two panels)
+# Spearman correlation between each of the nine compartment proportions
+# and each of the four subtype probabilities, in two sets of tumors:
 #
-# They also carried two divergent copies of normalize_celltype() — one
-# mapped the tumour compartment to "Malignant cell", the other to
-# "Epithelial cell" — so the same data could be labelled differently
-# depending on which script ran. One definition now.
+#   upper  simulated tumors with all nine compartments varied at once,
+#          compositions resampled from the primary cohorts (the design of
+#          Fig. 2G), with composition set rather than inferred
+#   lower  the 2,161 primary tumors, with composition inferred by
+#          deconvolution
 #
-# Input formats accepted (auto-detected, per panel):
-#   A) rho table   : subtype, cell_type, rho
-#   B) merged-long : id, cell_type, cell_type_proportion, subtype, values_ov
-#   C) merged-wide : one row per sample, subtype probability columns +
-#                    cell-type proportion columns  (e.g. merged_ALL.csv)
+# Panel:
 #
-# Usage (named args; 1 or 2 panels):
-#   Rscript plot_spearman_heatmap.R \
-#     --in1 data_local/merged/merged_ALL.csv --label1 "All cohorts" \
-#     [--datasets1 A,B,C] \
-#     [--in2 ... --label2 ... --datasets2 ...] \
-#     --out_png f.png
+#   Fig3D  two heatmaps stacked, compartments grouped as immune, stromal
+#          and epithelial. Cells are outlined where R2 > 0.195, R2 being
+#          the variance in subtype probability explained by the
+#          compartment in an ordinary least squares fit (the same
+#          threshold as the bold labels in every scatter panel). Both
+#          heatmaps share one color scale.
 #
-#   --datasetsN  comma-separated values of the `dataset` column to keep.
-#                Omit to use every row. This is how the microarray vs
-#                RNA-seq panels are built without writing intermediate
-#                subset files.
+# Outputs, named here for --out_png results/Fig3_composition/Fig3D.png:
 #
-# With two panels the colour scale is shared, computed from max(|rho|)
-# across both, so the panels are directly comparable.
+#   Fig3D.png          the panel, PNG at 300 dpi
+#   Fig3D_values.tsv   per panel, subtype and compartment: Spearman rho,
+#                      R2 and n
+#
+# The console log lists the outlined pairs in each panel, which the
+# Results text compares.
+#
+# Usage, from the repository root (normally run through 99_run_Fig3.R):
+#
+#   Rscript scripts/fig3/03_fig3D_heatmap.R \
+#     --in1    results/simulation/subtypes_empirical.csv \
+#     --label1 "Simulated Tumors" \
+#     --in2    data_local/deconvolution/merged/merged_ALL.csv \
+#     --label2 "Primary Tumors" \
+#     --out_png results/Fig3_composition/Fig3D.png \
+#     [--r2_threshold 0.195]
+#
+# Input formats, detected per panel:
+#   long  one row per mixture, compartment and subtype: id, cell_type,
+#         cell_type_proportion, subtype, values_ov (simulation output)
+#   wide  one row per tumor: an id column (sample), subtype probability
+#         columns and one numeric column per compartment (merged_ALL.csv)
 # ============================================================
 
 suppressPackageStartupMessages({
-  library(data.table)
+  library(data.table)   # fread, fwrite
   library(dplyr)
+  library(tidyr)        # pivot_longer, complete
   library(ggplot2)
-  library(tidyr)
-  library(patchwork)
-  library(grid)
-  library(tools)
-  library(stringr)
-  library(scales)
+  library(patchwork)    # stacks the two heatmaps
+  library(grid)         # unit()
 })
 
-# --------------------------
-# Named-argument parsing
-# --------------------------
-`%||%` <- function(a, b) if (!is.null(a)) a else b
+# ------------------------------------------------------------
+# 0. Shared helpers
+#
+# plot_helpers.R holds the subtype palette (subtype_colors,
+# subtype_levels), normalize_celltype() and harmonize_subtype(). It may
+# sit beside this script or one level up in scripts/.
+# ------------------------------------------------------------
+get_script_dir <- function() {
+  a <- commandArgs(trailingOnly = FALSE)
+  hit <- grep("^--file=", a, value = TRUE)
+  if (length(hit) > 0) return(dirname(normalizePath(sub("^--file=", "", hit[1]))))
+  getwd()
+}
+.helpers <- c(file.path(get_script_dir(), "plot_helpers.R"),
+              file.path(dirname(get_script_dir()), "plot_helpers.R"))
+.hit <- .helpers[file.exists(.helpers)]
+if (!length(.hit))
+  stop("plot_helpers.R not found in ",
+       paste(unique(dirname(.helpers)), collapse = " or "))
+source(.hit[1])
 
-parse_args <- function(a) {
-  out <- list()
-  i <- 1
-  while (i <= length(a)) {
-    if (grepl("^--", a[i])) {
-      key <- sub("^--", "", a[i])
-      val <- if (i + 1 <= length(a) && !grepl("^--", a[i + 1])) a[i + 1] else TRUE
-      out[[key]] <- val
-      i <- i + if (isTRUE(val)) 1 else 2
-    } else i <- i + 1
-  }
-  out
+# ------------------------------------------------------------
+# 1. Arguments
+# ------------------------------------------------------------
+args <- commandArgs(trailingOnly = TRUE)
+
+# Value following --<name>, or the default if the flag is absent.
+opt <- function(name, default = NULL) {
+  i <- which(args == paste0("--", name))
+  if (length(i) && i[1] + 1 <= length(args)) args[i[1] + 1] else default
 }
 
-args <- parse_args(commandArgs(trailingOnly = TRUE))
+in1       <- opt("in1")
+in2       <- opt("in2")
+label1    <- opt("label1", "Simulated Tumors")
+label2    <- opt("label2", "Primary Tumors")
+out_png   <- opt("out_png", "Fig3D.png")
+r2_thresh <- as.numeric(opt("r2_threshold", 0.195))
 
-need <- c("in1", "out_png")
-miss <- setdiff(need, names(args))
-if (length(miss)) {
-  stop("Missing required argument(s): ", paste0("--", miss, collapse = ", "),
-       "\nSee the usage block at the top of this script.")
+if (is.null(in1) || is.null(in2)) stop("--in1 and --in2 are both required.")
+for (f in c(in1, in2)) if (!file.exists(f)) stop("Not found: ", f)
+dir.create(dirname(out_png), recursive = TRUE, showWarnings = FALSE)
+
+# ------------------------------------------------------------
+# 2. Compartment order and grouping, as in the paper
+# ------------------------------------------------------------
+IMMUNE  <- c("T cell", "B cell", "Monocyte", "Dendritic cell", "Mast cell",
+             "Plasma cell")
+STROMAL <- c("Endothelial cell", "Fibroblast")
+EPI     <- "Epithelial cell"
+CT_LEVELS    <- c(IMMUNE, STROMAL, EPI)
+GROUP_OF     <- c(setNames(rep("Immune", length(IMMUNE)), IMMUNE),
+                  setNames(rep("Stromal", length(STROMAL)), STROMAL),
+                  setNames("Epithelial", EPI))
+GROUP_LEVELS <- c("Immune", "Stromal", "Epithelial")
+
+# normalize_celltype() calls the epithelial compartment "Malignant cell";
+# the paper calls it "Epithelial cell".
+ct_display <- function(x) {
+  x <- normalize_celltype(x)
+  ifelse(x == "Malignant cell", "Epithelial cell", x)
 }
 
-in1  <- args$in1
-in2  <- args$in2 %||% NULL
-if (!file.exists(in1)) stop("Input not found: ", in1)
-if (!is.null(in2) && !file.exists(in2)) stop("Input not found: ", in2)
-
-clean_label_from_path <- function(path) {
-  nm <- tools::file_path_sans_ext(basename(path))
-  gsub("^merged_|^spearman_|^rho_", "", nm)
-}
-
-label1 <- args$label1 %||% clean_label_from_path(in1)
-label2 <- if (!is.null(in2)) (args$label2 %||% clean_label_from_path(in2)) else NULL
-
-split_csv <- function(x) if (is.null(x)) NULL else trimws(strsplit(x, ",")[[1]])
-datasets1 <- split_csv(args$datasets1)
-datasets2 <- split_csv(args$datasets2)
-
-out_png <- args$out_png
-
-for (p in out_png) {
-  dir.create(dirname(p), recursive = TRUE, showWarnings = FALSE)
-}
-
-# --------------------------
-# Naming / ordering (matches the paper)
-# --------------------------
-subtype_levels <- c("IMR", "DIF", "PRO", "MES")
-
-immune_ct  <- c("T cell", "B cell", "Monocyte", "Dendritic cell", "Mast cell", "Plasma cell")
-stromal_ct <- c("Endothelial cell", "Fibroblast")
-eoc_ct     <- c("Epithelial cell")
-
-celltype_levels <- c(immune_ct, stromal_ct, eoc_ct)
-
-celltype_group <- c(
-  setNames(rep("Immune",  length(immune_ct)),  immune_ct),
-  setNames(rep("Stromal", length(stromal_ct)), stromal_ct),
-  setNames(rep("EOC",     length(eoc_ct)),     eoc_ct)
-)
-
-group_levels <- c("Immune", "Stromal", "EOC")
-
-# Single canonical definition. "Malignant cell" and "Epithelial cell" both
-# resolve here to "Epithelial cell" so the two former scripts can no longer
-# disagree about the tumour compartment's label.
-normalize_celltype <- function(x) {
-  x <- as.character(x)
-  x <- gsub("_", " ", x)
-  x <- gsub("\\.", " ", x)
-  x <- str_squish(x)
-
-  dplyr::case_when(
-    grepl("^t\\s*(lymphocyte|cell)s?$", x, ignore.case = TRUE)            ~ "T cell",
-    grepl("^b\\s*(lymphocyte|cell)s?$", x, ignore.case = TRUE)            ~ "B cell",
-    grepl("^mono(cyte)?s?$|^myeloid(\\s*cells?)?$", x, ignore.case = TRUE) ~ "Monocyte",
-    grepl("^dend(ritic)?\\s*cells?$|^dc$|^pdc$", x, ignore.case = TRUE)    ~ "Dendritic cell",
-    grepl("^mast\\s*cells?$", x, ignore.case = TRUE)                       ~ "Mast cell",
-    grepl("^plasma\\s*cells?$", x, ignore.case = TRUE)                     ~ "Plasma cell",
-    grepl("^endo(thelial)?(\\s*cells?)?$|^endothelium$", x, ignore.case = TRUE) ~ "Endothelial cell",
-    grepl("^fibro(blast)?s?$|^caf s?$", x, ignore.case = TRUE)             ~ "Fibroblast",
-    grepl("^malig(nant)?(\\s*cells?)?$|^tumou?r\\s*cells?$|^cancer\\s*cells?$|^epi(thelial)?(\\s*cells?)?$|^ov(arian)?\\.?cancer.*",
-          x, ignore.case = TRUE)                                          ~ "Epithelial cell",
-    TRUE ~ x
-  )
-}
-
-normalize_subtype <- function(x) {
-  x <- as.character(x)
-  dplyr::case_when(
-    grepl("^imr$|^immuno",  x, ignore.case = TRUE) ~ "IMR",
-    grepl("^dif$|^diff",    x, ignore.case = TRUE) ~ "DIF",
-    grepl("^pro$|^prolif",  x, ignore.case = TRUE) ~ "PRO",
-    grepl("^mes$|^mesench", x, ignore.case = TRUE) ~ "MES",
-    TRUE ~ x
-  )
-}
-
-spearman_rho_safe <- function(x, y) {
+# ------------------------------------------------------------
+# 3. Input -> one row per subtype and compartment with rho and R2
+# ------------------------------------------------------------
+pair_stats <- function(x, y) {
   ok <- is.finite(x) & is.finite(y)
   x <- x[ok]; y <- y[ok]
-  if (length(x) < 3) return(NA_real_)
-  if (sd(x) == 0 || sd(y) == 0) return(NA_real_)
-  suppressWarnings(cor(x, y, method = "spearman"))
+  if (length(x) < 3 || sd(x) == 0 || sd(y) == 0)
+    return(data.frame(rho = NA_real_, r2 = NA_real_, n = length(x)))
+  data.frame(rho = suppressWarnings(cor(x, y, method = "spearman")),
+             # the R2 of a one-predictor least squares fit is the squared
+             # Pearson correlation
+             r2  = cor(x, y)^2,
+             n   = length(x))
 }
 
-read_any_table <- function(path) {
-  ext <- tolower(tools::file_ext(path))
-  if (ext %in% c("tsv", "txt")) return(as.data.frame(data.table::fread(path, sep = "\t")))
-  as.data.frame(data.table::fread(path))
-}
+to_long <- function(path, label) {
+  d <- as.data.frame(fread(path))
+  nm <- names(d)
 
-# --------------------------
-# Input -> rho table
-# --------------------------
-as_rho_table <- function(dt, keep_datasets = NULL, panel_label = "") {
-  nm <- names(dt)
-
-  # Optional dataset filter (wide/long inputs carrying a `dataset` column)
-  if (!is.null(keep_datasets)) {
-    if (!"dataset" %in% nm) {
-      stop("--datasets was supplied for panel '", panel_label,
-           "' but the input has no `dataset` column. Available columns: ",
-           paste(nm, collapse = ", "))
-    }
-    present <- unique(as.character(dt$dataset))
-    unknown <- setdiff(keep_datasets, present)
-    if (length(unknown)) {
-      stop("Panel '", panel_label, "': requested dataset(s) not present: ",
-           paste(unknown, collapse = ", "),
-           "\nAvailable: ", paste(sort(present), collapse = ", "))
-    }
-    dt <- dt[as.character(dt$dataset) %in% keep_datasets, , drop = FALSE]
-    message("[", panel_label, "] Filtered to ", length(keep_datasets),
-            " dataset(s): ", nrow(dt), " rows.")
-  }
-
-  # ---- Case A: already a rho table ----
-  if (all(c("subtype", "cell_type", "rho") %in% nm)) {
-    message("[", panel_label, "] Input format: pre-computed rho table.")
-    return(dt %>% transmute(
-      subtype   = normalize_subtype(subtype),
-      cell_type = normalize_celltype(cell_type),
-      rho       = suppressWarnings(as.numeric(rho))
-    ))
-  }
-
-  # ---- Case B: merged-long ----
   if (all(c("id", "cell_type", "cell_type_proportion", "subtype", "values_ov") %in% nm)) {
-    message("[", panel_label, "] Input format: merged-long; computing rho.")
-    return(dt %>%
-      transmute(
-        subtype   = normalize_subtype(subtype),
-        cell_type = normalize_celltype(cell_type),
-        cell_type_proportion = suppressWarnings(as.numeric(cell_type_proportion)),
-        values_ov = suppressWarnings(as.numeric(values_ov))
-      ) %>%
-      filter(is.finite(cell_type_proportion), is.finite(values_ov)) %>%
-      group_by(subtype, cell_type) %>%
-      summarise(rho = spearman_rho_safe(cell_type_proportion, values_ov), .groups = "drop"))
+    message("[", label, "] long format")
+    long <- d %>%
+      transmute(cell_type = ct_display(cell_type),
+                subtype   = harmonize_subtype(subtype),
+                proportion  = suppressWarnings(as.numeric(cell_type_proportion)),
+                probability = suppressWarnings(as.numeric(values_ov)))
+  } else {
+    sub_cols <- intersect(subtype_levels, nm)
+    id_col   <- intersect(c("sample_global", "sample", "id"), nm)[1]
+    if (length(sub_cols) < 4 || is.na(id_col))
+      stop(label, ": not a recognized format. Columns: ", paste(nm, collapse = ", "))
+    message("[", label, "] wide format")
+
+    non_ct  <- c("dataset", "sample", "sample_global", "id", "subtype",
+                 "margin", "consensusOV", "source", "platform", sub_cols)
+    ct_cols <- setdiff(nm, non_ct)
+    ct_cols <- ct_cols[vapply(d[ct_cols], is.numeric, logical(1))]
+
+    # row number as the join key, since sample ids can repeat across cohorts
+    long <- d %>%
+      mutate(.row = row_number()) %>%
+      select(.row, all_of(ct_cols), all_of(sub_cols)) %>%
+      pivot_longer(all_of(ct_cols), names_to = "cell_type", values_to = "proportion") %>%
+      pivot_longer(all_of(sub_cols), names_to = "subtype", values_to = "probability") %>%
+      mutate(cell_type = ct_display(cell_type))
   }
 
-  # ---- Case C: merged-wide (merged_ALL.csv) ----
-  # Subtype probability columns are found by normalising every column name
-  # and keeping those that resolve to IMR/DIF/PRO/MES, so both short codes
-  # and full names (immunoreactive, mesenchymal, ...) are accepted.
-  sub_map  <- setNames(normalize_subtype(nm), nm)
-  sub_cols <- names(sub_map)[sub_map %in% subtype_levels]
+  unmapped <- setdiff(unique(long$cell_type), CT_LEVELS)
+  if (length(unmapped))
+    message("[", label, "] not drawn (not one of the nine compartments): ",
+            paste(unmapped, collapse = ", "))
 
-  id_col <- intersect(c("sample_global", "sample", "id"), nm)[1]
-
-  if (length(sub_cols) >= 2 && !is.na(id_col)) {
-    message("[", panel_label, "] Input format: merged-wide.")
-    message("[", panel_label, "] Subtype columns: ",
-            paste(sprintf("%s -> %s", sub_cols, sub_map[sub_cols]), collapse = ", "))
-
-    exclude <- unique(c(id_col, "dataset", "sample", "sample_global", "id",
-                        "subtype", "margin", sub_cols))
-    ct_cols_raw <- setdiff(nm, exclude)
-    # only numeric columns can be proportions
-    ct_cols_raw <- ct_cols_raw[vapply(dt[ct_cols_raw], is.numeric, logical(1))]
-
-    ct_map <- setNames(normalize_celltype(ct_cols_raw), ct_cols_raw)
-    keep_ct <- names(ct_map)[ct_map %in% celltype_levels]
-    dropped <- setdiff(ct_cols_raw, keep_ct)
-
-    message("[", panel_label, "] Cell-type columns kept (", length(keep_ct), "): ",
-            paste(sprintf("%s -> %s", keep_ct, ct_map[keep_ct]), collapse = ", "))
-    if (length(dropped)) {
-      warning("[", panel_label, "] Numeric columns NOT mapped to a cell type ",
-              "and therefore excluded: ", paste(dropped, collapse = ", "),
-              ". If any of these are cell types, extend normalize_celltype().")
-    }
-    if (!length(keep_ct)) {
-      stop("No recognisable cell-type proportion columns in panel '", panel_label,
-           "'. Columns seen: ", paste(nm, collapse = ", "))
-    }
-
-    ct_long <- dt %>%
-      transmute(.id = as.character(.data[[id_col]]),
-                across(all_of(keep_ct), ~ suppressWarnings(as.numeric(.x)))) %>%
-      pivot_longer(all_of(keep_ct), names_to = "cell_type_raw",
-                   values_to = "cell_type_proportion") %>%
-      mutate(cell_type = normalize_celltype(cell_type_raw)) %>%
-      select(.id, cell_type, cell_type_proportion)
-
-    ov_long <- dt %>%
-      transmute(.id = as.character(.data[[id_col]]),
-                across(all_of(sub_cols), ~ suppressWarnings(as.numeric(.x)))) %>%
-      pivot_longer(all_of(sub_cols), names_to = "subtype_raw",
-                   values_to = "values_ov") %>%
-      mutate(subtype = normalize_subtype(subtype_raw)) %>%
-      select(.id, subtype, values_ov)
-
-    out <- ct_long %>%
-      inner_join(ov_long, by = ".id", relationship = "many-to-many") %>%
-      filter(is.finite(cell_type_proportion), is.finite(values_ov)) %>%
-      group_by(subtype, cell_type) %>%
-      summarise(rho = spearman_rho_safe(cell_type_proportion, values_ov),
-                n = n(), .groups = "drop")
-
-    message("[", panel_label, "] Computed rho for ", nrow(out),
-            " subtype x cell-type pairs.")
-    return(out %>% select(subtype, cell_type, rho))
-  }
-
-  stop("Unrecognised input format for panel '", panel_label, "'.\n",
-       "Columns seen: ", paste(nm, collapse = ", "), "\n",
-       "Expected one of:\n",
-       "  (A) subtype, cell_type, rho\n",
-       "  (B) id, cell_type, cell_type_proportion, subtype, values_ov\n",
-       "  (C) wide table with an id column, subtype probability columns, and\n",
-       "      numeric cell-type proportion columns")
-}
-
-prep_df <- function(rho_dt) {
-  df <- rho_dt %>%
-    mutate(subtype   = normalize_subtype(subtype),
-           cell_type = normalize_celltype(cell_type),
-           rho       = as.numeric(rho)) %>%
-    filter(!is.na(subtype), !is.na(cell_type)) %>%
+  long %>%
+    filter(cell_type %in% CT_LEVELS, subtype %in% subtype_levels) %>%
+    group_by(subtype, cell_type) %>%
+    group_modify(~ pair_stats(.x$proportion, .x$probability)) %>%
+    ungroup() %>%
+    complete(subtype = subtype_levels, cell_type = CT_LEVELS) %>%
     mutate(subtype   = factor(subtype, levels = subtype_levels),
-           cell_type = factor(cell_type, levels = celltype_levels)) %>%
-    filter(!is.na(subtype), !is.na(cell_type))
-
-  df %>%
-    tidyr::complete(subtype, cell_type, fill = list(rho = NA_real_)) %>%
-    mutate(group = factor(unname(celltype_group[as.character(cell_type)]),
-                          levels = group_levels)) %>%
-    filter(!is.na(group))
+           cell_type = factor(cell_type, levels = CT_LEVELS),
+           group     = factor(GROUP_OF[as.character(cell_type)], levels = GROUP_LEVELS),
+           panel     = label)
 }
 
-make_heat <- function(df, rho_lim, title_text = NULL, show_legend = TRUE) {
-  p <- ggplot(df, aes(x = cell_type, y = subtype, fill = rho)) +
-    geom_tile(color = "grey35", linewidth = 0.35, na.rm = FALSE) +
-    facet_grid(. ~ group, scales = "free_x", space = "free_x", switch = "x") +
-    scale_fill_gradient2(
-      low = "#2F4B8F", mid = "#FFFFFF", high = "#B43C5A",
-      midpoint = 0,
-      limits = c(-rho_lim, rho_lim),
-      oob = scales::squish,
-      breaks = c(-0.6, 0, 0.6),
-      labels = c("-0.6", "0", "0.6"),
-      name = "Spearman \u03c1"
-    ) +
+df1 <- to_long(in1, label1)
+df2 <- to_long(in2, label2)
+
+for (d in list(df1, df2)) {
+  hits <- d %>% filter(r2 > r2_thresh) %>% arrange(desc(r2))
+  cat(sprintf("\n=== %s: pairs outlined (R2 > %.3f) ===\n", d$panel[1], r2_thresh))
+  print(as.data.frame(hits %>%
+          transmute(cell_type, subtype, rho = round(rho, 3), r2 = round(r2, 3))),
+        row.names = FALSE)
+}
+fwrite(bind_rows(df1, df2), sub("\\.png$", "_values.tsv", out_png), sep = "\t")
+
+# One color scale for both heatmaps, symmetric about zero and set by the
+# largest |rho| in either.
+rho_lim <- max(abs(c(df1$rho, df2$rho)), na.rm = TRUE)
+if (!is.finite(rho_lim)) rho_lim <- 1
+rho_lim <- max(rho_lim, 0.2)
+message("[SCALE] shared |rho| limit: ", sprintf("%.3f", rho_lim))
+
+# ============================================================
+# Panel D
+# ============================================================
+make_heat <- function(df) {
+  outlined <- df %>% filter(is.finite(r2), r2 > r2_thresh)
+
+  # A colored dot beside each subtype name, left of the first tile. It is
+  # placed in the immune facet only, at x = 0.2: the tiles there start at
+  # 0.5, and the axis expansion leaves room for it.
+  dots <- data.frame(subtype = factor(subtype_levels, levels = subtype_levels),
+                     group = factor("Immune", levels = GROUP_LEVELS),
+                     x = 0.2)
+
+  ggplot(df, aes(x = cell_type, y = subtype, fill = rho)) +
+    geom_tile(color = "gray35", linewidth = 0.35) +
+    # outline drawn as a second tile layer so it sits above the grid lines
+    geom_tile(data = outlined, fill = NA, color = "black", linewidth = 1.3) +
+    geom_point(data = dots, inherit.aes = FALSE,
+               aes(x = x, y = subtype, color = subtype), size = 4) +
+    scale_color_manual(values = subtype_colors, guide = "none") +
+    facet_grid(. ~ group, scales = "free_x", space = "free_x") +
+    scale_fill_gradient2(low = "#2F4B8F", mid = "#FFFFFF", high = "#B43C5A",
+                         midpoint = 0, limits = c(-rho_lim, rho_lim),
+                         oob = scales::squish,
+                         breaks = c(-0.6, 0, 0.6), labels = c("-0.6", "0", "0.6"),
+                         name = "Spearman ρ") +
     scale_y_discrete(limits = rev(subtype_levels)) +
+    coord_cartesian(clip = "off") +
     theme_classic(base_size = 22) +
     theme(
-      axis.title = element_blank(),
-      axis.line = element_blank(),
-      axis.ticks = element_blank(),
+      axis.title  = element_blank(),
+      axis.line   = element_blank(),
+      axis.ticks  = element_blank(),
       axis.text.x = element_text(angle = 90, vjust = 0.5, hjust = 1,
                                  color = "black", size = 18),
       axis.text.y = element_text(color = "black", size = 18, face = "plain"),
       strip.background = element_blank(),
-      strip.placement = "outside",
-      strip.text.x = element_blank(),
+      strip.text.x = element_blank(),   # groups are shown by the gaps
       panel.spacing.x = unit(1.0, "lines"),
       panel.border = element_blank(),
-      legend.position = if (show_legend) "left" else "none",
       legend.title = element_text(size = 16, face = "plain", color = "black"),
       legend.text  = element_text(size = 14, color = "black"),
+      plot.title = element_text(size = 18, face = "plain", hjust = 0.5,
+                                color = "gray30"),
       plot.margin = margin(8, 8, 8, 8)
-    )
-
-  if (!is.null(title_text) && nzchar(title_text)) {
-    p <- p + ggtitle(title_text) +
-      theme(plot.title = element_text(size = 18, face = "plain",
-                                      hjust = 0.5, color = "grey30"))
-  }
-  p
+    ) +
+    labs(title = df$panel[1])
 }
 
-# --------------------------
-# Build
-# --------------------------
-message("[READ] Panel 1: ", in1)
-df1 <- prep_df(as_rho_table(read_any_table(in1), datasets1, label1))
+p <- (make_heat(df1) / make_heat(df2)) +
+  plot_layout(guides = "collect") &
+  theme(legend.position = "right")
 
-df2 <- NULL
-if (!is.null(in2)) {
-  message("[READ] Panel 2: ", in2)
-  df2 <- prep_df(as_rho_table(read_any_table(in2), datasets2, label2))
-}
-
-rho_lim <- max(abs(c(df1$rho, df2$rho)), na.rm = TRUE)
-if (!is.finite(rho_lim)) rho_lim <- 1
-rho_lim <- max(rho_lim, 0.2)
-message("[SCALE] Shared |rho| limit: ", sprintf("%.3f", rho_lim))
-
-if (is.null(df2)) {
-  p <- make_heat(df1, rho_lim, title_text = label1, show_legend = TRUE)
-  w <- 9.2; h <- 4.2
-} else {
-  p1 <- make_heat(df1, rho_lim, title_text = label1, show_legend = TRUE)
-  p2 <- make_heat(df2, rho_lim, title_text = label2, show_legend = TRUE)
-  p <- p1 + p2 + plot_layout(ncol = 2, guides = "collect") &
-    theme(legend.position = "left")
-  w <- 16.5; h <- 5.5
-}
-
-# Also write the underlying rho values, so the figure's numbers are
-# inspectable without re-deriving them.
-rho_out <- sub("\\.png$", "_values.tsv", out_png)
-vals <- df1 %>% mutate(panel = label1)
-if (!is.null(df2)) vals <- bind_rows(vals, df2 %>% mutate(panel = label2))
-data.table::fwrite(vals, rho_out, sep = "\t")
-
-ggsave(out_png,  p, width = w, height = h, units = "in", dpi = 300)
-
+ggsave(out_png, p, width = 9.2, height = 8.4, units = "in", dpi = 300)
 message("[SAVE] ", out_png)
-message("[SAVE] ", rho_out, "  (rho values behind the figure)")

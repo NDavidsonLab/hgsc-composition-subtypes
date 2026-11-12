@@ -1,54 +1,41 @@
 #!/usr/bin/env Rscript
 # ============================================================
-# 07  Supplementary Figure 4: the compositional difference between the
-#     reconstituted tumours and the primary cohorts is a property of the
-#     tissue, not of the measurement
+# Supplementary Figure 4: composition of the reconstituted tumors against
+# the primary cohorts, and deconvolution recovery
 #
-# The reconstituted tumours are far less epithelial and far more immune
-# than the bulk cohorts. Deconvolution is not the reason: run against
-# known proportions it recovers these compartments with slopes near one.
-#
-# The two datasets are biased in opposite directions for known reasons.
-# Tissue dissociation depletes epithelium, and the bulk cohorts were
-# assembled under tumour-content criteria, TCGA requiring 70% tumour
-# nuclei by pathology review. Neither is a random sample of HGSC
-# composition, so the figure reports both rather than treating either as
-# truth.
+# The reconstituted tumors (counted composition) are compared with the
+# primary cohorts (inferred composition), and InstaPrism is scored against
+# simulated mixtures of known composition.
 #
 # Panels:
-#   A  counted proportion per compartment in the reconstituted tumours
-#      against the inferred proportion in the primary cohorts
-#   B  the same comparison as a ratio of medians
-#   C  deconvolution recovery against known proportions: fitted slope per
-#      compartment, with 1.0 marked, and each compartment's slope and R2
-#      printed to the right of the panel
-#   D  the recovery scatter itself, one panel per compartment
 #
-# A, B and C are placed side by side and share their rows, so all three
-# use the same compartment order (CT_ORDER) and the same panel height,
-# and only A carries the compartment names. B and C are saved with a
-# fixed panel size, so dropping their y-axis labels narrows the canvas
-# rather than stretching the panel.
+#   S4A  proportion per compartment, primary tumors and reconstituted
+#        tumors side by side (box plots); the legend is saved separately
+#   S4B  ratio of medians, reconstituted over primary (log scale)
+#   S4C  deconvolution recovery: fitted slope of inferred on true
+#        proportion per compartment, 1 marked, with slope and R2 printed to
+#        the right of the panel
+#   S4D  inferred against true proportion, one panel per compartment, with
+#        the identity line and the fit
 #
-# Recovery (C, D) is read from 03_deconvolution_recovery.R, run on
-# titration_all by default. The titration is the right design for this
-# claim: it steps every compartment across its whole range, including the
-# immune-rich, epithelium-poor region the reconstituted tumours occupy,
-# which the empirical design, centred on primary compositions, does not
-# reach.
+# S4A, S4B and S4C share their rows (compartments ordered by median in the
+# reconstituted tumors) and their panel height, and only S4A carries the
+# compartment names, so the three line up side by side. S4B and S4C are
+# saved with a fixed panel size.
 #
-# Inputs:
-#   results/simulation/subtypes_native.csv
-#   results/simulation/subtypes_epithelial.csv          patient set
-#   data_local/deconvolution/merged/merged_ALL.csv      primary cohorts
-#   results/simulation/recovery_titration_all_proportions.tsv   from 03
+# Outputs, written to [--out_dir] (default results/supp_fig):
 #
-# Outputs (results/supp_fig):
-#   SuppFig4A.png  SuppFig4B.png  SuppFig4C.png  SuppFig4D.png
-#   SuppFig4AB_summary.tsv  SuppFig4AB_ratios.tsv
-#   SuppFig4C_recovery_fits.tsv
+#   SuppFig4A.png to SuppFig4D.png   PNG at 300 dpi
+#   SuppFig4A_legend.png             the S4A legend, for the assembly
+#   SuppFig4AB_summary.tsv           per compartment and source: n, 5th
+#                                    percentile, median, 95th percentile
+#   SuppFig4AB_ratios.tsv            per compartment: both medians, ratio,
+#                                    Wilcoxon p and BH p
+#   SuppFig4C_recovery_fits.tsv      per compartment: n, slope, intercept,
+#                                    R2, Spearman rho
 #
-# Usage (from the repo root):
+# Usage, from the repository root (normally run through 99_run_SuppFigs.R):
+#
 #   Rscript scripts/supp_fig/07_suppfig4_range.R \
 #     [--native results/simulation/subtypes_native.csv] \
 #     [--donor_subset results/simulation/subtypes_epithelial.csv] \
@@ -56,8 +43,9 @@
 #     [--recovery results/simulation/recovery_titration_all_proportions.tsv] \
 #     [--out_dir results/supp_fig]
 #
-# If the recovery table is absent, A and B are drawn and C and D are
-# skipped with a message naming the step that builds it.
+# Inputs: the native and epithelial subtype tables, merged_ALL.csv, and
+# the recovery table from 03_deconvolution_recovery.R. Without the
+# recovery table S4A and S4B are drawn and S4C and S4D are skipped.
 # ============================================================
 
 suppressPackageStartupMessages({
@@ -86,14 +74,14 @@ base_theme <- function(base = 58) {
     theme(
       legend.position = "none",
       strip.background = element_blank(),
-      strip.text  = element_text(size = base * 1.1, colour = INK,
+      strip.text  = element_text(size = base * 1.1, color = INK,
                                  margin = margin(2, 4, 10, 4)),
-      axis.text   = element_text(size = base * 1.0, colour = INK),
+      axis.text   = element_text(size = base * 1.0, color = INK),
       axis.title  = element_blank(),
-      axis.line   = element_line(linewidth = 1, colour = "black"),
-      axis.ticks  = element_line(linewidth = 1, colour = "black"),
+      axis.line   = element_line(linewidth = 1, color = "black"),
+      axis.ticks  = element_line(linewidth = 1, color = "black"),
       axis.ticks.length = unit(3, "pt"),
-      panel.border = element_rect(fill = NA, colour = "black", linewidth = 1),
+      panel.border = element_rect(fill = NA, color = "black", linewidth = 1),
       panel.spacing = unit(2.2, "lines"),
       plot.title  = element_blank(),
       plot.margin = margin(12, 60, 12, 50)
@@ -102,7 +90,7 @@ base_theme <- function(base = 58) {
 
 fill_of <- function(x) {
   v <- celltype_colors[[as.character(x)]]
-  if (is.null(v) || is.na(v)) "grey60" else v
+  if (is.null(v) || is.na(v)) "gray60" else v
 }
 
 # Panel size a plot would get on a w x h inch canvas: the canvas minus
@@ -139,7 +127,7 @@ save_fixed_panel <- function(p, name, panel, out_dir) {
 no_y <- theme(axis.text.y = element_blank(), axis.ticks.y = element_blank())
 
 # ------------------------------------------------------------
-# Counted composition, reconstituted tumours
+# Counted composition, reconstituted tumors
 # ------------------------------------------------------------
 d <- load_subtypes(native_f, "native",
                    need = c("id", "cell_type", "cell_type_proportion",
@@ -154,10 +142,10 @@ if (!identical(tolower(donor_subset), "none")) {
 sc <- d %>% filter(!is.na(ct)) %>%
   distinct(id, cell_type_raw, .keep_all = TRUE) %>%
   group_by(donor, cell_type_raw, ct) %>%
-  summarise(proportion = mean(cell_type_proportion), .groups = "drop") %>%
+  summarize(proportion = mean(cell_type_proportion), .groups = "drop") %>%
   filter(is.finite(proportion)) %>%
   group_by(donor, ct) %>%
-  summarise(proportion = sum(proportion), .groups = "drop") %>%
+  summarize(proportion = sum(proportion), .groups = "drop") %>%
   mutate(source = "Reconstituted single-cell tumors")
 
 message("[SC] ", length(unique(sc$donor)), " reconstituted tumors")
@@ -175,7 +163,7 @@ bulk <- bind_rows(lapply(names(BULK_COL), function(lab) {
 
 message("[BULK] ", length(unique(bulk$donor)), " primary tumors")
 
-CT_ORDER <- sc %>% group_by(ct) %>% summarise(m = median(proportion)) %>%
+CT_ORDER <- sc %>% group_by(ct) %>% summarize(m = median(proportion)) %>%
   arrange(m) %>% pull(ct)
 
 long <- bind_rows(sc, bulk) %>%
@@ -188,7 +176,7 @@ long <- bind_rows(sc, bulk) %>%
 # Summary and test
 # ------------------------------------------------------------
 summ <- long %>% group_by(ct, source) %>%
-  summarise(n = n(), p05 = quantile(proportion, 0.05),
+  summarize(n = n(), p05 = quantile(proportion, 0.05),
             med = median(proportion), p95 = quantile(proportion, 0.95),
             .groups = "drop")
 
@@ -199,7 +187,7 @@ wide <- summ %>% select(ct, source, med) %>%
   mutate(ratio = sc_med / primary_med)
 
 tests <- long %>% group_by(ct) %>%
-  summarise(p = suppressWarnings(
+  summarize(p = suppressWarnings(
     wilcox.test(proportion ~ source)$p.value), .groups = "drop") %>%
   mutate(p_adj = p.adjust(p, method = "BH"))
 
@@ -221,19 +209,19 @@ save_tsv(wide, "SuppFig4AB_ratios",  out_dir)
 # ------------------------------------------------------------
 pA <- ggplot(long, aes(proportion, ct, fill = source)) +
   geom_boxplot(outlier.shape = NA, width = 0.62, linewidth = 0.9,
-               colour = "black", position = position_dodge(width = 0.72),
+               color = "black", position = position_dodge(width = 0.72),
                alpha = 0.9) +
-  scale_fill_manual(values = c("Primary tumors" = "grey80",
-                               "Reconstituted single-cell tumors" = "grey35")) +
+  scale_fill_manual(values = c("Primary tumors" = "gray80",
+                               "Reconstituted single-cell tumors" = "gray35")) +
   scale_x_continuous(limits = c(0, 1), expand = c(0, 0),
                      breaks = c(0, .25, .5, .75, 1),
                      labels = label_number(accuracy = 0.01)) +
   base_theme() +
   theme(legend.position = "top", legend.title = element_blank(),
-        legend.text = element_text(size = 56, colour = INK),
+        legend.text = element_text(size = 56, color = INK),
         legend.key = element_blank(),
         legend.direction = "vertical",
-        axis.text.y = element_text(size = 56, colour = INK)) +
+        axis.text.y = element_text(size = 56, color = INK)) +
   guides(fill = guide_legend(ncol = 1)) +
   labs(x = NULL, y = NULL)
 
@@ -243,14 +231,14 @@ pA <- ggplot(long, aes(proportion, ct, fill = source)) +
 rat <- wide %>% mutate(ct = factor(ct, levels = CT_ORDER))
 
 pB <- ggplot(rat, aes(ratio, ct, fill = ct)) +
-  geom_vline(xintercept = 1, linetype = "dashed", colour = "grey55",
+  geom_vline(xintercept = 1, linetype = "dashed", color = "gray55",
              linewidth = 1.6) +
-  geom_point(shape = 21, colour = "black", stroke = 1.0, size = 15) +
+  geom_point(shape = 21, color = "black", stroke = 1.0, size = 15) +
   scale_fill_manual(values = celltype_colors, guide = "none") +
   scale_x_log10(breaks = c(0.5, 1, 2, 5, 10, 25),
                 labels = label_number(accuracy = 0.01, drop0trailing = TRUE)) +
   base_theme() +
-  theme(axis.text.y = element_text(size = 56, colour = INK)) +
+  theme(axis.text.y = element_text(size = 56, color = INK)) +
   labs(x = NULL, y = NULL)
 
 # A is drawn without its legend, so A, B and C stand at the same height.
@@ -302,7 +290,7 @@ rec_long <- rec_raw %>% filter(!is.na(ct), is.finite(true), is.finite(inferred))
 rm(rec_raw)
 
 rec_fits <- rec_long %>% group_by(ct) %>%
-  summarise(n = n(),
+  summarize(n = n(),
             slope = coef(lm(inferred ~ true))[2],
             intercept = coef(lm(inferred ~ true))[1],
             r2 = summary(lm(inferred ~ true))$r.squared,
@@ -330,16 +318,16 @@ save_tsv(rec_fits %>% select(-fill, -lab), "SuppFig4C_recovery_fits", out_dir)
 LAB_IN <- 8.5
 
 pC <- ggplot(rec_fits, aes(slope, ct, fill = fill)) +
-  geom_vline(xintercept = 1, linetype = "dashed", colour = "grey55",
+  geom_vline(xintercept = 1, linetype = "dashed", color = "gray55",
              linewidth = 1.6) +
-  geom_point(shape = 21, colour = "black", stroke = 1.0, size = 15) +
+  geom_point(shape = 21, color = "black", stroke = 1.0, size = 15) +
   geom_text(aes(x = Inf, label = lab), hjust = -0.04,
-            size = 18, colour = INK) +
+            size = 18, color = INK) +
   scale_fill_identity() +
   scale_x_continuous(expand = expansion(mult = c(0.15, 0.55))) +
   coord_cartesian(clip = "off") +
   base_theme() +
-  theme(axis.text.y = element_text(size = 56, colour = INK),
+  theme(axis.text.y = element_text(size = 56, color = INK),
         plot.margin = margin(12, LAB_IN * 72, 12, 50)) +
   labs(x = NULL, y = NULL)
 
@@ -352,10 +340,10 @@ rec_long$ct <- factor(rec_long$ct, levels = levels(rec_fits$ct))
 lab_01 <- label_number(accuracy = 0.1, drop0trailing = TRUE)
 pD <- ggplot(rec_long, aes(true, inferred)) +
   geom_abline(slope = 1, intercept = 0, linetype = "dashed",
-              colour = "grey55", linewidth = 1.2) +
-  geom_point(aes(fill = fill), shape = 21, colour = "black",
+              color = "gray55", linewidth = 1.2) +
+  geom_point(aes(fill = fill), shape = 21, color = "black",
              stroke = 0.25, size = 2.6, alpha = 0.5) +
-  geom_smooth(method = "lm", formula = y ~ x, se = FALSE, colour = "black",
+  geom_smooth(method = "lm", formula = y ~ x, se = FALSE, color = "black",
               linewidth = 1.2) +
   scale_fill_identity() +
   scale_x_continuous(limits = c(0, 1), breaks = c(0, 0.5, 1), labels = lab_01) +
@@ -363,7 +351,7 @@ pD <- ggplot(rec_long, aes(true, inferred)) +
   facet_wrap(~ ct, nrow = 3) +
   base_theme(base = 40) +
   theme(aspect.ratio = 1,
-        strip.text = element_text(size = 40, colour = INK,
+        strip.text = element_text(size = 40, color = INK,
                                   margin = margin(2, 4, 10, 4))) +
   labs(x = NULL, y = NULL)
 

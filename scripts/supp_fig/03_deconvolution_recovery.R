@@ -1,34 +1,37 @@
 #!/usr/bin/env Rscript
 # ============================================================
-# 03  Deconvolution recovery: inferred against known composition
+# Supplementary Figure 4 preparation: deconvolution recovery
 #
-# Every real-tumor analysis takes InstaPrism proportions as given. In a
-# simulated design the composition is known by construction, so the same
-# deconvolution, with the same reference, is run on the pseudobulks and
-# scored against it. A compartment that is poorly recovered cannot carry
-# a claim about its association with subtype in real tumors, because a
-# null there could be a measurement failure.
+# Runs InstaPrism, with the reference used on the primary tumors
+# (OV_refPhi), on simulated mixtures whose composition is known, and
+# scores the inferred proportions against the true ones. Tables only; Fig.
+# S4C and S4D are drawn by 07_suppfig4_range.R.
 #
-# This script computes and writes tables only. The recovery panels are
-# drawn by the supplementary plotting script that reads them.
+# True and inferred proportions are both closed over the cell types the
+# simulation and the reference share, so bias and slope compare like with
+# like. The inferred mass on reference-only cell types is logged.
 #
-# Inputs, from the simulation pipeline:
-#   data_local/simulation/<design>/pseudobulks_df.csv   mixtures x genes
-#   data_local/simulation/<design>/prop_df.csv          mixtures x cell types
-#   data_local/simulation/<design>/metadata_df.csv      mixtures x design fields
-# All three are written together by simulate_designs.py in the same row
-# order, so rows are aligned by position within the design.
+# Outputs, written to [out_dir] (default results/simulation):
 #
-# Outputs:
-#   <out_dir>/recovery_<design>_metrics.tsv       one row per cell type
-#   <out_dir>/recovery_<design>_proportions.tsv   one row per mixture per cell type
+#   recovery_<design>_proportions.tsv   per mixture and cell type: true and
+#                                       inferred proportion (and the design
+#                                       fields, when metadata_df.csv exists)
+#   recovery_<design>_metrics.tsv       per cell type: n, Spearman rho,
+#                                       Pearson r, RMSE, bias, slope, range
 #
-# Usage (from the repo root):
+# Usage, from the repository root (normally run through 99_run_SuppFigs.R):
+#
 #   Rscript scripts/supp_fig/03_deconvolution_recovery.R \
 #     [design = titration_all] [out_dir = results/simulation]
 #
-# titration_all is the default because it spans the widest range of every
-# compartment, which is what a recovery test needs.
+# Inputs, from the simulation pipeline, in the same row order:
+#   data_local/simulation/<design>/pseudobulks_df.csv   mixtures x genes
+#   data_local/simulation/<design>/prop_df.csv          mixtures x cell types
+#   data_local/simulation/<design>/metadata_df.csv      optional
+#
+# titration_all is the default because it steps every compartment across
+# its whole range. OV_refPhi.RDS is downloaded to $HOME on first use. Seed
+# 302 is set before InstaPrism.
 # ============================================================
 
 suppressPackageStartupMessages({
@@ -144,9 +147,9 @@ inferred <- t(res@Post.ini.ct@theta)   # samples x cell types
 message("[INSTAPRISM] recovered ", ncol(inferred), " cell types")
 
 # ------------------------------------------------------------
-# Harmonise names and align
+# Harmonize names and align
 # ------------------------------------------------------------
-# the simulation's labels are not the reference's; map before normalising
+# the simulation's labels are not the reference's; map before normalizing
 fix_names <- function(x) {
   x <- gsub("\\.", " ", as.character(x))
   x <- sub("^Ovarian cancer cell$", "Malignant cell", x)
@@ -163,7 +166,7 @@ miss_t <- setdiff(colnames(truth), common)
 miss_i <- setdiff(colnames(inferred), common)
 if (length(miss_t)) message("[MATCH] simulated only: ", paste(miss_t, collapse = ", "))
 if (length(miss_i)) message("[MATCH] reference only: ", paste(miss_i, collapse = ", "))
-if (!length(common)) stop("No shared cell types after harmonising names")
+if (!length(common)) stop("No shared cell types after harmonizing names")
 
 tru <- as.matrix(as.data.frame(truth)[, common, drop = FALSE])
 inf <- as.matrix(as.data.frame(inferred)[, common, drop = FALSE])
@@ -205,7 +208,7 @@ fwrite(long, paste0(out_prefix, "_proportions.tsv"), sep = "\t")
 # ------------------------------------------------------------
 met <- as.data.frame(long) %>%
   group_by(cell_type) %>%
-  summarise(
+  summarize(
     n          = n(),
     rho        = suppressWarnings(cor(true, inferred, method = "spearman")),
     pearson    = suppressWarnings(cor(true, inferred)),

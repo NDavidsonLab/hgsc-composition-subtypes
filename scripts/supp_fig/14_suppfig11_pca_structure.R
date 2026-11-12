@@ -1,41 +1,37 @@
 #!/usr/bin/env Rscript
 # ============================================================
-# 14  Supplementary Figure 11: the leading axes are not cohort or
-#     platform structure
+# Supplementary Figure 11: cohort and platform in the Figure 4 PCA
 #
-# Figure 4 reads PC1 to PC3 as compositional axes, which is only worth
-# doing if they are properties of the tumors rather than of how the
-# cohorts were assembled and profiled.
+# Everything is read from the tables Figure 4 writes; nothing is
+# recomputed.
 #
 # Panels:
-#   A  the PCA coloured by cohort
-#   B  the same, coloured by platform
-#   C  variance explained through PC10, with the components Fig. 4 uses
-#      marked
-#   D  what the best-match rule in Fig. 4C buys. That panel correlates
-#      each global component against every within-cohort component and
-#      keeps the strongest match, so a cohort can score highly on an axis
-#      that is not its own leading one. This plots the same-index
-#      correlation beside the matched one, so the two cases are
-#      distinguishable: a cohort where they coincide rediscovered the
-#      axis at the same rank, and a long segment means the axis is
-#      present but subordinate there.
 #
-# Everything is read from files the Fig. 4 pipeline already writes;
-# nothing is recomputed here.
+#   S11A  tumors on PC1 and PC2, colored by cohort
+#   S11B  the same, colored by platform
+#   S11C  variance explained, PC1 to PC10, the three components Fig. 4
+#         uses filled darker
+#   S11D  for PC1 to PC3, each cohort's agreement (|r| of loadings) with
+#         the global component: the within-cohort component of the same
+#         index (open) and the best-matching one that Fig. 4C plots
+#         (filled), joined by a segment, labeled where they differ; point
+#         size by cohort n
 #
-# Inputs (results/Fig4_PCA_expression, from scripts/fig4):
-#   pca_scores.tsv  pca_variance_explained.tsv
-#   Fig4_PC_reproducibility_values.tsv    from 04_fig4C_reproducibility.R
-# and data_local/deconvolution/merged/merged_ALL.csv for each sample's
-# cohort, when the scores file does not carry one.
+# The console log gives eta squared of cohort and platform for PC1 to PC5,
+# the quantity Fig. 4A reports for subtype.
 #
-# Outputs (results/supp_fig):
-#   SuppFig11A.png  SuppFig11B.png  SuppFig11C.png  SuppFig11D.png
-#   SuppFig11AB_eta2_cohort_platform.tsv  SuppFig11C_variance.tsv
-#   SuppFig11D_matching.tsv
+# Outputs, written to [--out_dir] (default results/supp_fig):
 #
-# Usage (from the repo root):
+#   SuppFig11A.png to SuppFig11D.png      PNG at 300 dpi
+#   SuppFig11AB_eta2_cohort_platform.tsv  per PC: eta squared of cohort and
+#                                         of platform
+#   SuppFig11C_variance.tsv               variance explained per PC
+#   SuppFig11D_matching.tsv               per cohort and PC: matched
+#                                         component, same-index and matched
+#                                         |r|
+#
+# Usage, from the repository root (normally run through 99_run_SuppFigs.R):
+#
 #   Rscript scripts/supp_fig/14_suppfig11_pca_structure.R \
 #     [--fig4_dir results/Fig4_PCA_expression] \
 #     [--merged data_local/deconvolution/merged/merged_ALL.csv] \
@@ -43,12 +39,21 @@
 #     [--platforms "SCHILDKRAUT:RNA-seq,TCGA (array):Microarray,..."] \
 #     [--out_dir results/supp_fig]
 #
+# Inputs, from scripts/fig4 (in --fig4_dir):
+#   pca_scores.tsv, pca_variance_explained.tsv   from 01_pca.R
+#   Fig4C_values.tsv                             from 04_fig4C_reproducibility.R
 # --pca_scores, --pca_variance and --repro override the individual files.
-# The platform of each cohort defaults to the assignment in Table S1;
-# --platforms replaces it. A plane other than PC1-PC2 is written with the
-# components in the name (SuppFig11A_PC2_PC3.png), so both can be kept.
-# Seed 302 fixes the order points are drawn in, which decides which
-# cohort sits on top where they overlap.
+# merged_ALL.csv supplies each tumor's cohort when the scores file has
+# none. Platforms default to the assignment in Table S1. A plane other
+# than PC1-PC2 is written with the components in the name
+# (SuppFig11A_PC2_PC3.png).
+#
+# Variance explained on the axes and in S11C is each PC's share of the
+# variance captured by the ten components computed (the var_explained
+# column), as in Fig. 4.
+#
+# Seed 302 fixes the order points are drawn in, which decides which cohort
+# sits on top where they overlap.
 # ============================================================
 
 suppressPackageStartupMessages({
@@ -63,8 +68,8 @@ suppressPackageStartupMessages({
 source(file.path(.here, "00_helpers.R"))
 
 # Figure 4's furniture, darker than the other supplementary figures
-INK  <- "grey10"
-RULE <- "grey15"
+INK  <- "gray10"
+RULE <- "gray15"
 
 COHORT_DISPLAY <- c(
   "TCGA_microarray"    = "TCGA (array)",
@@ -100,7 +105,7 @@ PLATFORMS_DEFAULT <- paste(
 fig4_dir   <- opt("fig4_dir", "results/Fig4_PCA_expression")
 scores_in  <- opt("pca_scores", file.path(fig4_dir, "pca_scores.tsv"))
 var_in     <- opt("pca_variance", file.path(fig4_dir, "pca_variance_explained.tsv"))
-repro_in   <- opt("repro", file.path(fig4_dir, "Fig4_PC_reproducibility_values.tsv"))
+repro_in   <- opt("repro", file.path(fig4_dir, "Fig4C_values.tsv"))
 merged_in  <- opt("merged", PATHS$merged_all)
 cohort_col <- opt("cohort_col", "dataset")
 plat_in    <- opt("platforms", PLATFORMS_DEFAULT)
@@ -121,22 +126,22 @@ base_theme <- function(base = 26) {
   theme_classic(base_size = base) +
     theme(
       strip.background = element_blank(),
-      strip.text  = element_text(size = base, colour = INK,
+      strip.text  = element_text(size = base, color = INK,
                                  margin = margin(2, 4, 10, 4)),
       axis.title  = element_blank(),
-      axis.text   = element_text(size = base, colour = INK),
-      axis.line   = element_line(linewidth = 0.8, colour = RULE),
-      axis.ticks  = element_line(linewidth = 0.8, colour = RULE),
+      axis.text   = element_text(size = base, color = INK),
+      axis.line   = element_line(linewidth = 0.8, color = RULE),
+      axis.ticks  = element_line(linewidth = 0.8, color = RULE),
       axis.ticks.length = unit(3, "pt"),
-      panel.border = element_rect(fill = NA, colour = RULE, linewidth = 0.8),
+      panel.border = element_rect(fill = NA, color = RULE, linewidth = 0.8),
       panel.spacing = unit(2.0, "lines"),
       plot.title  = element_text(size = base * 1.1, hjust = 0.5,
-                                 face = "plain", colour = INK,
+                                 face = "plain", color = INK,
                                  margin = margin(0, 0, 8, 0)),
       plot.margin = margin(12, 20, 12, 16),
       legend.title = element_blank(),
       legend.key = element_blank(),
-      legend.text = element_text(size = base * 0.85, colour = INK)
+      legend.text = element_text(size = base * 0.85, color = INK)
     )
 }
 
@@ -252,12 +257,11 @@ cat("\n")
 save_tsv(eta_tab, "SuppFig11AB_eta2_cohort_platform", out_dir)
 
 # ------------------------------------------------------------
-# A and B: the PCA coloured by cohort, then by platform
+# A and B: the PCA colored by cohort, then by platform
 # ------------------------------------------------------------
-# aesthetics taken from 04_pca_plots.R, which draws Fig. 4A and the
-# existing FigS4A and FigS4B panels: BASE_P0 = 30, text at 24, points at
-# size 4.0 with a 0.35 black stroke and alpha 0.9, a grey30 border at 0.8
-# and grey10 axis lines at 0.6
+# point and axis styling as in Fig. 4A: points at size 4.0 with a 0.35
+# black stroke and alpha 0.9, a gray30 border at 0.8 and gray10 axis
+# lines at 0.6
 BUMP <- 6
 BASE_P0 <- 24 + BUMP
 
@@ -266,12 +270,12 @@ PLATFORM_COLS <- c("Microarray" = "#CC2C7A", "RNA-seq" = "#00A9A5")
 pca_theme <- function() {
   theme_classic(base_size = BASE_P0) +
     theme(
-      panel.border = element_rect(color = "grey30", fill = NA,
+      panel.border = element_rect(color = "gray30", fill = NA,
                                   linewidth = 0.8),
-      axis.line = element_line(linewidth = 0.6, colour = "grey10"),
-      axis.ticks = element_line(linewidth = 0.6, colour = "grey10"),
-      axis.text  = element_text(size = 18 + BUMP, colour = "grey10"),
-      axis.title = element_text(size = 18 + BUMP, colour = "grey10"),
+      axis.line = element_line(linewidth = 0.6, color = "gray10"),
+      axis.ticks = element_line(linewidth = 0.6, color = "gray10"),
+      axis.text  = element_text(size = 18 + BUMP, color = "gray10"),
+      axis.title = element_text(size = 18 + BUMP, color = "gray10"),
       # Fig. 4A is 7.5 x 6.5 with no legend, so its plot region is close
       # to square; the ratio is pinned here so A and B match each other
       # despite their legends differing in width
@@ -286,10 +290,10 @@ pca_theme <- function() {
 set.seed(SEED)
 sc_plot <- sc[sample(nrow(sc)), ]
 
-pca_panel <- function(colour_col, legend_title, cols = NULL) {
-  d <- sc_plot %>% filter(!is.na(.data[[colour_col]]))
+pca_panel <- function(color_col, legend_title, cols = NULL) {
+  d <- sc_plot %>% filter(!is.na(.data[[color_col]]))
   p <- ggplot(d, aes(.data[[pcx]], .data[[pcy]],
-                     fill = .data[[colour_col]])) +
+                     fill = .data[[color_col]])) +
     geom_point(shape = 21, color = "black", stroke = 0.35, alpha = 0.9,
                size = 4.0)
   if (!is.null(cols)) p <- p + scale_fill_manual(values = cols, drop = FALSE)
@@ -320,8 +324,8 @@ if (!is.null(vex)) {
   # drawn with the components running down the y axis so the panel is the
   # same shape as one strip of D and the two can sit in a single row
   pC <- ggplot(sd, aes(pct, pc, fill = used)) +
-    geom_col(width = 0.75, colour = INK, linewidth = 0.6) +
-    scale_fill_manual(values = c("TRUE" = "grey35", "FALSE" = "grey80"),
+    geom_col(width = 0.75, color = INK, linewidth = 0.6) +
+    scale_fill_manual(values = c("TRUE" = "gray35", "FALSE" = "gray80"),
                       guide = "none") +
     scale_y_discrete(limits = rev(levels(sd$pc))) +
     scale_x_continuous(expand = expansion(mult = c(0, 0.08))) +
@@ -370,17 +374,17 @@ if (!is.null(repro_in) && file.exists(repro_in)) {
   lab <- rp %>% filter(reordered)
 
   pD <- ggplot(rp, aes(y = cohort)) +
-    geom_vline(xintercept = 1, linetype = "dashed", colour = "grey55",
+    geom_vline(xintercept = 1, linetype = "dashed", color = "gray55",
                linewidth = 1.0) +
     geom_segment(data = seg,
                  aes(x = r_same, xend = r_match, y = cohort, yend = cohort),
-                 colour = "grey55", linewidth = 1.0) +
+                 color = "gray55", linewidth = 1.0) +
     geom_point(aes(x = r_same, size = n), shape = 21, fill = "white",
-               colour = INK, stroke = 0.9) +
-    geom_point(aes(x = r_match, size = n), shape = 21, fill = "grey35",
-               colour = INK, stroke = 0.9) +
+               color = INK, stroke = 0.9) +
+    geom_point(aes(x = r_match, size = n), shape = 21, fill = "gray35",
+               color = INK, stroke = 0.9) +
     geom_text(data = lab, aes(x = r_match, label = matched),
-              hjust = -0.45, size = 6.5, colour = INK) +
+              hjust = -0.45, size = 6.5, color = INK) +
     scale_size_area(max_size = 9, limits = c(0, max(rp$n)), guide = "none") +
     facet_wrap(~ pc, nrow = 1) +
     scale_x_continuous(limits = c(0, 1.18), expand = c(0, 0),

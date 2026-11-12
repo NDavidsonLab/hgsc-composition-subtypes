@@ -1,48 +1,38 @@
 #!/usr/bin/env Rscript
 # ============================================================
-# 08  Supplementary Figure 5: all nine compartments, titrated, and the
-#     result's stability to the simulation's inputs
-#
-# Figure 2 shows three compartments titrated; this shows all nine, so the
-# choice is checkable, and then shows that where the call changes does
-# not depend on the background tumour content, the single-cell reference
-# or the number of mixtures.
+# Supplementary Figure 5: all nine compartments titrated, and saturation
 #
 # Panels:
-#   A  one panel per compartment: that compartment stepped across its
-#      range with the epithelial fraction and the ratios among the rest
-#      held fixed, the four consensusOV probabilities plotted, and the
-#      window primary tumours occupy shaded as in Fig. 2B. Beneath each,
-#      a strip coloured by the highest-probability subtype at each step,
-#      one row per run: the base titration, the same titration at the
-#      25th, 50th and 75th percentile epithelial fraction, and the base
-#      titration built from a second single-cell reference (GSE217517).
-#      The curves show the probabilities moving; the strips show the call
-#      changing, and whether it changes at the same place in every run.
-#   B  variance explained against the number of mixtures, subsampled from
-#      the empirical design, drawn as the deviation from the full-set
-#      value. A spread that collapses is the saturation claim.
 #
-# The crossover tables printed to the console give, per compartment, the
-# proportion at which the top subtype changes, whether that falls inside
-# the observed window, and how far it moves across runs. The base
-# crossovers are the numbers Fig. 3B tests against primary tumours.
+#   S5A  one panel per compartment: that compartment stepped from 0 to 1
+#        with the epithelial fraction and the ratios among the rest held
+#        fixed, the mean consensusOV probabilities (interquartile ribbon),
+#        and the range primary tumors occupy (0 to the 99th percentile)
+#        shaded as in Fig. 2B. Beneath each, a strip colored by the
+#        highest-probability subtype at each step, one row per run: the
+#        base titration, the titration at the 25th, 50th and 75th
+#        percentile epithelial fraction, and the base titration built from
+#        a second single-cell reference (GSE217517).
+#   S5B  R2 of probability on proportion (fibroblast, monocyte, epithelial
+#        cell) against the number of mixtures, subsampled from the
+#        empirical design, drawn as the deviation from the full-set value
+#        (mean and 5th to 95th percentile over draws)
 #
-# Inputs:
-#   results/simulation/subtypes_titration_all.csv       base titration
-#   results/simulation/subtypes_<anchor>.csv            one per strip row
-#   results/simulation/subtypes_empirical.csv           panel B
-#   data_local/deconvolution/merged/merged_ALL.csv      observed window
+# Outputs, written to [--out_dir] (default results/supp_fig):
 #
-# Anchor runs that do not exist are named and left out; the figure is
-# drawn with the rows that do. Only the base titration is required.
+#   SuppFig5A.png, SuppFig5B.png   PNG at 300 dpi
+#   SuppFig5A_values.tsv           per compartment, subtype and step: n,
+#                                  mean, quartiles
+#   SuppFig5A_crossovers.tsv       base titration: proportion at which the
+#                                  top subtype changes, and whether it falls
+#                                  inside the primary range
+#   SuppFig5A_argmax.tsv           top subtype per run, compartment and step
+#   SuppFig5A_anchor_spread.tsv    each crossover's range across runs
+#   SuppFig5B_saturation.tsv       per compartment, subtype and size: mean
+#                                  R2 and 5th to 95th percentile
 #
-# Outputs (results/supp_fig):
-#   SuppFig5A.png  SuppFig5B.png
-#   SuppFig5A_crossovers.tsv  SuppFig5A_values.tsv  SuppFig5A_argmax.tsv
-#   SuppFig5A_anchor_spread.tsv  SuppFig5B_saturation.tsv
+# Usage, from the repository root (normally run through 99_run_SuppFigs.R):
 #
-# Usage (from the repo root):
 #   Rscript scripts/supp_fig/08_suppfig5_titration.R \
 #     [--titration titration_all] \
 #     [--anchors "titration_q25_all,titration_q50_all,titration_q75_all,titration_gse217517"] \
@@ -52,11 +42,13 @@
 #     [--sub_sizes "100,250,500,1000,1500,1900"] [--sub_draws 20] \
 #     [--out_dir results/supp_fig]
 #
-# --titration, --anchors and --empirical take design names, read from
-# results/simulation/subtypes_<design>.csv. Pass --anchors none for
-# single-row strips, --empirical none to skip panel B.
+# Inputs: --titration, --anchors and --empirical are design names, read
+# from results/simulation/subtypes_<design>.csv. Only the base titration
+# is required; anchor runs that do not exist are named and left out, and
+# --anchors none gives single-row strips. --empirical none skips S5B.
+# merged_ALL.csv sets the shaded range.
 #
-# Seed 302 fixes the subsampling in panel B.
+# Seed 302 fixes the subsampling in S5B.
 # ============================================================
 
 suppressPackageStartupMessages({
@@ -101,15 +93,15 @@ base_theme <- function(base = 46) {
       legend.position = "none",
       strip.background = element_blank(),
       axis.title  = element_blank(),
-      axis.text   = element_text(size = base, colour = INK),
-      axis.line   = element_line(linewidth = 1, colour = "black"),
-      axis.ticks  = element_line(linewidth = 1, colour = "black"),
+      axis.text   = element_text(size = base, color = INK),
+      axis.line   = element_line(linewidth = 1, color = "black"),
+      axis.ticks  = element_line(linewidth = 1, color = "black"),
       axis.ticks.length = unit(3, "pt"),
-      panel.border = element_rect(fill = NA, colour = "black", linewidth = 1),
+      panel.border = element_rect(fill = NA, color = "black", linewidth = 1),
       # titles at the axis-text size, so the longest ("Endothelial cell")
       # fits over its panel without clipping
       plot.title  = element_text(size = base, hjust = 0.5,
-                                 face = "plain", colour = INK,
+                                 face = "plain", color = INK,
                                  margin = margin(0, 0, 2, 0)),
       plot.margin = margin(14, 26, 14, 22)
     )
@@ -147,7 +139,7 @@ if (length(missing))
 
 agg <- d %>%
   group_by(focal, subtype, step_value) %>%
-  summarise(n = n(), mean = mean(values_ov),
+  summarize(n = n(), mean = mean(values_ov),
             lo = quantile(values_ov, 0.25),
             hi = quantile(values_ov, 0.75), .groups = "drop")
 
@@ -222,7 +214,7 @@ if (!identical(tolower(anchor_arg), "none")) {
   for (i in which(present)) {
     ad <- load_titration(a_designs[i], a_labels[i]) %>%
       group_by(focal, subtype, step_value) %>%
-      summarise(mean = mean(values_ov), .groups = "drop")
+      summarize(mean = mean(values_ov), .groups = "drop")
     argmax_df <- bind_rows(argmax_df, argmax_of(ad, a_labels[i]))
     run_levels <- c(run_levels, a_labels[i])
   }
@@ -230,13 +222,12 @@ if (!identical(tolower(anchor_arg), "none")) {
 argmax_df$run <- factor(argmax_df$run, levels = run_levels)
 save_tsv(argmax_df, "SuppFig5A_argmax", out_dir)
 
-# crossover per run, so the spread across runs is a number and not a
-# thing the reader has to measure off the strip
+# crossover per run, and its range across runs
 if (length(run_levels) > 1) {
   cx_runs <- argmax_df %>% arrange(run, focal, step_value) %>%
     group_by(run, focal) %>%
     filter(n() > 1) %>%
-    summarise(x = list(step_value[-1][as.character(call)[-1] !=
+    summarize(x = list(step_value[-1][as.character(call)[-1] !=
                                       as.character(call)[-n()]]),
               sw = list(paste(as.character(call)[-n()], "->",
                               as.character(call)[-1])[
@@ -247,7 +238,7 @@ if (length(run_levels) > 1) {
   if (nrow(cx_runs)) {
     spread <- cx_runs %>%
       group_by(compartment = focal, sw) %>%
-      summarise(n_runs = n_distinct(run),
+      summarize(n_runs = n_distinct(run),
                 runs = paste(sort(unique(as.character(run))), collapse = ", "),
                 min = min(x), max = max(x),
                 range = max(x) - min(x), .groups = "drop") %>%
@@ -266,7 +257,7 @@ strip_one <- function(fc) {
   step <- if (nrow(a) > 1) min(diff(sort(unique(a$step_value)))) else 0.05
 
   ggplot(a, aes(step_value, run, fill = call)) +
-    geom_tile(width = step, height = 0.82, colour = NA) +
+    geom_tile(width = step, height = 0.82, color = NA) +
     scale_fill_subtype() +
     # same x expansion as the curve panel above, so the strip lines up
     # with it instead of overhanging at both ends
@@ -276,10 +267,10 @@ strip_one <- function(fc) {
     scale_y_discrete(limits = rev(levels(a$run))) +
     base_theme() +
     theme(axis.text.y = if (nlevels(a$run) > 1)
-                          element_text(size = 32, colour = INK)
+                          element_text(size = 32, color = INK)
                         else element_blank(),
           axis.ticks.y = element_blank(),
-          axis.text.x = element_text(size = 36, colour = INK),
+          axis.text.x = element_text(size = 36, color = INK),
           plot.title = element_blank(),
           # the border would enclose the expanded x range, drawing a box
           # wider than the tiles; the tiles are their own outline
@@ -298,13 +289,13 @@ one_panel <- function(fc, show_y) {
   band <- if (!is.null(obs) && is.finite(obs[[fc]]))
     data.frame(xmin = 0, xmax = min(obs[[fc]], xmax)) else NULL
 
-  p <- ggplot(a, aes(step_value, mean, colour = subtype, fill = subtype))
+  p <- ggplot(a, aes(step_value, mean, color = subtype, fill = subtype))
   if (!is.null(band))
     p <- p + geom_rect(data = band, inherit.aes = FALSE,
                        aes(xmin = xmin, xmax = xmax, ymin = 0, ymax = 1),
-                       fill = "grey50", alpha = 0.14)
+                       fill = "gray50", alpha = 0.14)
   p +
-    geom_ribbon(aes(ymin = lo, ymax = hi), alpha = 0.22, colour = NA) +
+    geom_ribbon(aes(ymin = lo, ymax = hi), alpha = 0.22, color = NA) +
     geom_line(linewidth = 2.6) +
     geom_point(size = 3.6, shape = 16) +
     scale_color_subtype() + scale_fill_subtype() +
@@ -321,14 +312,14 @@ one_panel <- function(fc, show_y) {
     facet_wrap(~ focal) +
     base_theme() +
     theme(aspect.ratio = 1,
-          strip.text = element_text(size = 46, colour = INK,
+          strip.text = element_text(size = 46, color = INK,
                                     margin = margin(0, 0, 8, 0)),
           strip.clip = "off",
           axis.text.x = element_blank(), axis.ticks.x = element_blank(),
-          axis.text.y = if (show_y) element_text(size = 36, colour = INK)
+          axis.text.y = if (show_y) element_text(size = 36, color = INK)
                         else element_blank(),
           axis.ticks.y = if (show_y) element_line(linewidth = 1,
-                                                  colour = "black")
+                                                  color = "black")
                          else element_blank(),
           plot.margin = margin(4, 26, 10, 22)) +
     labs(title = NULL)
@@ -350,12 +341,10 @@ save_png(g, "SuppFig5A", 24.0,
 # ------------------------------------------------------------
 # B: saturation
 #
-# Whether the associations depend on how many mixtures were generated.
-# The empirical design is subsampled to smaller sets and the variance
-# explained recomputed. Fixing y to 0-1 hides the point, since every
-# curve is already flat at that scale by 250 mixtures, so the panel plots
-# each estimate's distance from its full-set value and the reader sees
-# the spread collapse.
+# The empirical design is subsampled to smaller sets of mixtures and R2
+# recomputed for each draw. On a 0-1 axis every curve is flat by 250
+# mixtures, so the panel plots each estimate's deviation from the
+# full-set value instead.
 # ------------------------------------------------------------
 if (identical(tolower(emp_design), "none")) quit(save = "no", status = 0)
 emp_f <- subtypes_path(emp_design)
@@ -398,13 +387,13 @@ sub <- bind_rows(lapply(sizes, function(k) {
     keep <- if (k == length(ids)) ids else sample(ids, k)
     emp_sub %>% filter(id %in% keep) %>%
       group_by(ct, subtype) %>%
-      summarise(r2 = r2_of(proportion, probability), .groups = "drop") %>%
+      summarize(r2 = r2_of(proportion, probability), .groups = "drop") %>%
       mutate(size = k)
   }))
 }))
 
 sub_s <- sub %>% group_by(ct, subtype, size) %>%
-  summarise(mean = mean(r2, na.rm = TRUE),
+  summarize(mean = mean(r2, na.rm = TRUE),
             lo = quantile(r2, 0.05, na.rm = TRUE),
             hi = quantile(r2, 0.95, na.rm = TRUE), .groups = "drop") %>%
   mutate(ct = factor(ct, levels = SUB_CTS))
@@ -413,7 +402,7 @@ full <- sub_s %>% filter(size == max(sizes)) %>%
   select(ct, subtype, full = mean)
 conv <- sub_s %>% left_join(full, by = c("ct", "subtype")) %>%
   group_by(size) %>%
-  summarise(max_dev = max(abs(mean - full), na.rm = TRUE), .groups = "drop")
+  summarize(max_dev = max(abs(mean - full), na.rm = TRUE), .groups = "drop")
 
 cat("\n=== SATURATION ===\n")
 cat("  largest deviation in R2 from the full set, across all pairs\n\n")
@@ -425,10 +414,10 @@ sub_d <- sub_s %>% left_join(full, by = c("ct", "subtype")) %>%
   mutate(dev = mean - full, lo_d = lo - full, hi_d = hi - full)
 ylim_d <- max(abs(c(sub_d$lo_d, sub_d$hi_d)), na.rm = TRUE) * 1.05
 
-pB <- ggplot(sub_d, aes(size, dev, colour = subtype, fill = subtype)) +
-  geom_hline(yintercept = 0, linetype = "dashed", colour = "grey60",
+pB <- ggplot(sub_d, aes(size, dev, color = subtype, fill = subtype)) +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "gray60",
              linewidth = 0.8) +
-  geom_ribbon(aes(ymin = lo_d, ymax = hi_d), alpha = 0.22, colour = NA) +
+  geom_ribbon(aes(ymin = lo_d, ymax = hi_d), alpha = 0.22, color = NA) +
   geom_line(linewidth = 1.0) +
   geom_point(size = 1.5, shape = 16) +
   scale_color_subtype() + scale_fill_subtype() +
@@ -442,13 +431,13 @@ pB <- ggplot(sub_d, aes(size, dev, colour = subtype, fill = subtype)) +
   theme_scatter_facets(base_size = 30) +
   theme(legend.position = "none",
         strip.background = element_blank(),
-        strip.text = element_text(size = 40, colour = INK,
+        strip.text = element_text(size = 40, color = INK,
                                   margin = margin(2, 4, 10, 4)),
-        axis.text = element_text(size = 34, colour = INK),
+        axis.text = element_text(size = 34, color = INK),
         axis.title = element_blank(),
-        axis.line = element_line(linewidth = 0.6, colour = INK),
-        axis.ticks = element_line(linewidth = 0.6, colour = INK),
-        panel.border = element_rect(fill = NA, colour = INK,
+        axis.line = element_line(linewidth = 0.6, color = INK),
+        axis.ticks = element_line(linewidth = 0.6, color = INK),
+        panel.border = element_rect(fill = NA, color = INK,
                                     linewidth = 0.6),
         panel.spacing.y = unit(2.4, "lines"),
         plot.margin = margin(12, 22, 12, 16)) +

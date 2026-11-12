@@ -1,6 +1,6 @@
 # Figure 5: how to run
 
-Everything, in order:
+From the repository root, after Figure 4:
 
     Rscript scripts/fig5/99_run_Fig5.R \
       data_local/merged/merged_ALL.csv \
@@ -9,43 +9,80 @@ Everything, in order:
       results/Fig5_prediction \
       10 \
       0_data/sce_objects \
-      data/tissuegrant_epidata_07212023.csv \
-      200
+      data/tissuegrant_epidata_07212023.csv
 
 Arguments, in order:
 
-    merged_ALL.csv    inferred proportions and subtype probabilities for
-                      all 2,161 tumors
-    expr_dir          per-cohort expression matrices
-    fig4_dir          Figure 4 output, read for the 5,000-gene feature set
-                      so the two figures use the same genes
-    out_dir           where Figure 5 panels and tables are written
-    n_expr_pcs        expression principal components per fold (10)
-    sce_dir           SingleCellExperiment objects, for survival annotation
-    epidata.csv       Schildkraut clinical and outcome data
-    n_perm            permutations for the Fig. S13 null (200)
+    merged_ALL.csv   inferred proportions and subtype probabilities for
+                     all 2,161 tumors
+    expr_dir         per-cohort expression matrices
+    fig4_dir         Figure 4 output; its PCA scores define the 1,935
+                     tumors and its 5,000 feature genes are reused
+    out_dir          where the Figure 5 panels and tables are written
+    n_expr_pcs       expression PCs fitted in each fold (10)
+    sce_dir          curatedOvarianData objects, for survival
+    epidata.csv      Schildkraut clinical and outcome data
 
-Figure 4 must have run first: 01_build_inputs.R reads its feature gene
-list rather than selecting its own.
+## What it needs first
+
+Figure 4 output (pca_scores.tsv and pca_feature_genes_common.tsv). For
+panel E, the simulated tumors with set composition
+(results/simulation/subtypes_empirical.csv); for the survival panels,
+the GSE140082 metadata
+(data_local/deconvolution/deconvolution_input/expression_meta_GSE140082.tsv).
+The driver checks for all of them; set FIG5_SIM or FIG5_GSE140082 if
+they live elsewhere.
 
 ## Running one step
 
-Each script takes out_dir and reads the objects written before it, so a
-single step can be re-run without repeating the ones above:
+03 is the slow step (six models in each of ten folds). Any later step can
+be rerun alone, for example:
 
-    Rscript scripts/fig5/04_fig5BCDE_performance.R results/Fig5_prediction
+    Rscript scripts/fig5/04_fig5BCDE_performance.R \
+      results/Fig5_prediction results/simulation/subtypes_empirical.csv
 
-The two expensive steps are 03 (model fits across ten folds) and the
-permutation null inside the S13 script, which caches its result and
-reuses it unless --force_perm is given.
+## The panels
+
+    Fig5A   adjusted R2 of each subtype probability on composition, pooled
+            and per cohort
+    Fig5B   held-out AUC per subtype, composition only, mean over cohorts
+    Fig5C   held-out AUC per cohort
+    Fig5D   confusion matrix of the predicted against the consensusOV call
+    Fig5E   AUC with set (simulated) against inferred (primary)
+            composition
+    Fig5F   hazard ratio of each subtype against MES, per cohort and
+            pooled, with and without composition
+    Fig5G   concordance of nested survival models
+    Fig5H   pooled hazard ratio per 10% of each compartment
 
 ## What each step writes
 
-    01  objects/inputs_exprz_dt.rds
-    02  Fig5A_*                         Fig 5A
-    03  LODO_all_probabilities.tsv, LODO_performance_*.tsv
-    04  Fig5B_*, Fig5C_*, Fig5D_*, Fig5E_*
-    05  survival/Schildkraut_*
-    06  survival/Fig5F_*, survival/Fig5H_*, survival/Fig5_survival_meta_*
-    S13 SuppFig13*                      prediction robustness
-    S14 SuppFig14*                      survival robustness
+    01  objects/inputs_exprz_dt.rds, objects/expr_sample_keys.tsv
+    02  Fig5A.png, Fig5A_subtypeprob_R2_by_props.tsv,
+        Fig5A_subtypeprob_R2_by_cohort.tsv
+    03  LODO_performance_multinom_and_RF.tsv, LODO_all_probabilities.tsv,
+        objects/lodo_perf_prob.rds
+    04  Fig5B.png, Fig5C.png, Fig5D.png, Fig5E.png,
+        Fig5B_composition_AUC_byFold_summary.tsv,
+        Fig5C_composition_AUC_byFold.tsv, Fig5D_confusion_matrix.tsv,
+        Fig5E_ceiling_true_vs_inferred.tsv
+    06  in survival/: Fig5F.png, Fig5G.png, Fig5H.png,
+        Fig5_survival_meta_percohort.tsv, Fig5_survival_meta_pooled.tsv,
+        Fig5_concordance_percohort.tsv, Fig5_concordance_pooled.tsv,
+        Fig5_survival_leave_one_out.tsv, Fig5_survival_ph_test.tsv,
+        objects/survival_joined.rds
+
+All panels are PNG at 300 dpi.
+
+## Random forest
+
+03 uses ranger when it is installed and randomForest otherwise. The
+backend that ran is in the rf_backend column of
+LODO_performance_multinom_and_RF.tsv.
+
+## Related supplementary figures
+
+    Fig. S13   prediction robustness, including the permutation null
+    Fig. S14   survival robustness, reading survival/objects/survival_joined.rds
+
+The driver prints the commands for both when it finishes.

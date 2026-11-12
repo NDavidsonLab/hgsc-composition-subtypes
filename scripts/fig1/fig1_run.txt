@@ -9,8 +9,8 @@ From the repository root:
 Arguments, in order:
 
     out_dir          directory for the panels and tables, created if absent
-    primary_merged   optional; adds the compositional range table Fig. S4
-                     uses
+    primary_merged   optional; adds the compositional range table
+                     (Fig1_range.tsv)
     sim_results      optional; defaults to results/simulation
 
 ## What it needs first
@@ -20,10 +20,12 @@ The simulation pipeline, which builds the two designs Figure 1 reads:
     results/simulation/subtypes_native.csv
     results/simulation/subtypes_epithelial.csv
 
-Each is self-contained, carrying the composition every mixture was built
-at, the patient it came from, the call and its margin. Figure 1 reads one
-file per design rather than joining a subtype table to a metadata table
-on a positional id.
+Each holds the same 39 patients, reconstituted from their own annotated
+single cells: once from all cells at the patient's own composition, once
+from epithelial cells alone. Each table is self-contained, carrying the
+composition every mixture was built at, the patient it came from, the
+call and its probability, so Figure 1 reads one file per design rather
+than joining a subtype table to a metadata table on a positional id.
 
 The driver checks for both and prints how to build them if either is
 absent.
@@ -33,38 +35,45 @@ absent.
     Fig1A   the schematic, drawn by hand
     Fig1B   counted proportions of all nine compartments, one point per
             patient, with the between-patient fold range above each
-    Fig1C   three compartments against the subtype each tracks, in both
-            builds
+    Fig1C   stromal, immune and epithelial content against the subtype
+            each tracks (MES, IMR, DIF), in both builds
     Fig1D   composition strip and subtype probabilities per patient,
             whole tumor above epithelial-only
 
-Panel B says the tumors differ in composition by more than an order of
-magnitude in most compartments. Panel C says composition tracks the
-subtype call, and that the tracking disappears when the non-epithelial
-cells are removed. Panel D says the call itself changes in most patients,
-and marks the ones where it does not.
+Panel B shows the tumors differ in composition by up to 25-fold between
+patients, and by more than tenfold in four of the nine compartments.
+Panel C shows composition tracks subtype probability in the whole-tumor
+builds, and that the association largely disappears when the
+non-epithelial cells are removed. Panel D shows the call itself changes
+in most patients, and shades the ones where it does not.
 
 ## What it writes
 
-PNG only, at 300 dpi. The PDF and TIFF versions were never used.
+PNG only, at 300 dpi.
 
-    results/Fig1_mixture/Fig1B.png
-    results/Fig1_mixture/Fig1C.png
-    results/Fig1_mixture/Fig1D.png
+    Fig1B.png, Fig1C.png, Fig1D.png
 
 and the numbers behind them:
 
-    Fig1B_stats.tsv          per compartment: n, min, quartiles, max
-    Fig1B_fold.tsv           p10, p90, span and the p90/p10 fold range
-    Fig1C_stats.tsv          the six regressions, both builds
-    Fig1C_r2_drop.tsv        variance explained in each build, and the loss
-    Fig1D_values.tsv         subtype probabilities per patient per build
-    Fig1_paired_calls.tsv    per patient, both calls with their margins
-    Fig1_range.tsv           counted range against primary tumors, if
-                             primary_merged was given
+    Fig1B_values.tsv        counted proportion per patient per cell type
+    Fig1B_stats.tsv         per cell type: n, min, quartiles, max
+    Fig1B_fold.tsv          p10, p90, absolute span and p90/p10 fold range
+    Fig1C_values.tsv        every point in panel C, both builds
+    Fig1C_stats.tsv         the six regressions: n, R2, p, adjusted p
+    Fig1C_r2_drop.tsv       R2 in each build, and the loss
+    Fig1D_values.tsv        subtype probabilities per patient per build,
+                            mean and 95% CI across replicates
+    Fig1D_strip.tsv         the composition strips in panel D
+    Fig1_paired_calls.tsv   per patient, both calls with their margins
+    Fig1_range.tsv          counted range against primary tumors, if
+                            primary_merged was given
 
-`Fig1_range.tsv` and `Fig1_paired_calls.tsv` have no panel in Figure 1:
-the first feeds Fig. S4 and the second Fig. S3.
+Fig1_paired_calls.tsv and Fig1_range.tsv have no panel in Figure 1;
+they relate to Fig. S3 and Fig. S4.
+
+The console log prints every number the Results text reports for Figure
+1: how many patients changed call, the R2 values in panel C, and the fold
+ranges in panel B.
 
 ## Related supplementary figures
 

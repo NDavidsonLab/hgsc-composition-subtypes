@@ -1,235 +1,178 @@
-# scripts/fig5/01_load_and_build_exprz.R
+#!/usr/bin/env Rscript
 # ============================================================
-# Fig5 inputs - now built ON TOP OF the Fig4 PCA rather than a second,
-# independently computed one.
+# Figure 5, step 1: the analysis table and expression matrix
 #
-# Why this changed. This script used to run its own PCA over its own
-# gene set with its own preprocessing. That meant "PC1" in Fig5 was not
-# the same quantity as "PC1" in Fig4, and it inherited three problems
-# that Fig4's 01 has since fixed:
+# Builds the inputs every later Figure 5 script reads. No panel is drawn
+# here.
 #
-#   - log detection keyed on integer-ness, so salmon-quantified cohorts
-#     were never log transformed
-#   - no per-sample normalisation, so library-size and array-scaling
-#     differences became the leading component - a global intensity
-#     offset correlating with per-sample mean expression at r = 0.99
-#   - variable genes chosen per cohort before intersecting, so the
-#     shared feature set depended on ten MAD rankings agreeing
+# The tumor set is the one the Figure 4 PCA used: 1,935 unique tumors,
+# each TCGA patient profiled on both platforms represented once by its
+# RNA-seq profile. Tumors outside the Figure 4 PCA are not in Figure 5
+# either, so the two figures describe the same cohort.
 #
-# Fig5's whole argument now rests on comparing composition against the
-# PCs, so the PCs must be the ones Fig4 defines and defends. This script
-# reads them.
+# The expression matrix is rebuilt from the per-cohort files with the
+# same processing as scripts/fig4/01_pca.R (log1p where linear, genes
+# measured in at least 80% of samples, quantile normalization, z-score
+# within cohort) and restricted to the Figure 4 feature genes. It is needed
+# because 03_lodo_models.R refits the PCA inside each leave-one-dataset-out
+# fold on the training cohorts only; using the Figure 4 PCs as features
+# would let the held-out cohort shape the components.
 #
-# It also inherits Fig4's sample set: the manifest-filtered Schildkraut
-# cohort, the excluded cohorts, and the cross-platform TCGA
-# deduplication. The ad hoc TCGA dedup in 04 is therefore redundant and
-# should be removed (it is harmless - the samples are already gone - but
-# it duplicates a decision that now lives in one place).
+# Outputs, written to <out_dir>/objects:
 #
-# Usage:
-#   Rscript scripts/fig5/01_load_and_build_exprz.R \
+#   inputs_exprz_dt.rds    a list holding
+#                            dt         one row per tumor: sample_key,
+#                                       dataset, consensusOV call
+#                                       (subtype_simple), the four subtype
+#                                       probabilities, the nine inferred
+#                                       proportions and the Figure 4 PCs
+#                                       (gPC1 to gPCn)
+#                            expr_z     z-scored expression, feature
+#                                       genes x tumors
+#                            prop_cols, pc_cols, gpc_cols, classes,
+#                            n_expr_pcs, fig4_dir
+#   expr_sample_keys.tsv   the tumors in expr_z
+#
+# Usage, from the repository root (normally run through 99_run_Fig5.R):
+#
+#   Rscript scripts/fig5/01_build_inputs.R \
 #     <merged_ALL.csv> <fig4_dir> <out_dir> [n_expr_pcs] [expr_dir]
 #
-# Example:
-#   Rscript scripts/fig5/01_load_and_build_exprz.R \
-#     data_local/merged/merged_ALL.csv \
-#     results/Fig4_PCA_expression \
-#     results/Fig5_prediction 10 data_local/deconvolution_input
+#   fig4_dir    where scripts/fig4/01_pca.R wrote pca_scores.tsv and
+#               pca_feature_genes_common.tsv
+#   n_expr_pcs  expression PCs per fold (default 10)
+#   expr_dir    per-cohort expression matrices (default
+#               data_local/deconvolution_input)
 # ============================================================
 
-source("scripts/fig5/00_helpers.R")
+get_script_dir <- function() {
+  a <- commandArgs(trailingOnly = FALSE)
+  hit <- grep("^--file=", a, value = TRUE)
+  if (length(hit) > 0) return(dirname(normalizePath(sub("^--file=", "", hit[1]))))
+  getwd()
+}
+source(file.path(get_script_dir(), "00_helpers.R"))
 
+# ------------------------------------------------------------
+# 1. Arguments
+# ------------------------------------------------------------
 args <- commandArgs(trailingOnly = TRUE)
 if (length(args) < 3)
-  stop("Usage: Rscript 01_load_and_build_exprz.R <merged_ALL.csv> <fig4_dir> <out_dir> [n_expr_pcs]")
+  stop("Usage: Rscript 01_build_inputs.R <merged_ALL.csv> <fig4_dir> <out_dir> [n_expr_pcs] [expr_dir]")
 
 merged_all_path <- args[1]
 fig4_dir        <- args[2]
 out_dir         <- args[3]
 n_expr_pcs      <- if (length(args) >= 4) as.integer(args[4]) else 10
+in_dir          <- if (length(args) >= 5) args[5] else "data_local/deconvolution_input"
 
 dir.create(file.path(out_dir, "objects"), recursive = TRUE, showWarnings = FALSE)
 
-message("[INFO] merged_ALL:  ", merged_all_path)
-message("[INFO] fig4_dir:    ", fig4_dir)
-message("[INFO] out_dir:     ", out_dir)
-message("[INFO] n_expr_pcs:  ", n_expr_pcs)
-
 scores_path <- file.path(fig4_dir, "pca_scores.tsv")
-if (!file.exists(scores_path))
-  stop("Missing ", scores_path, " - run scripts/fig4/01_pca_loadings_ALL.R first.")
-if (!file.exists(merged_all_path)) stop("Missing: ", merged_all_path)
+feat_path   <- file.path(fig4_dir, "pca_feature_genes_common.tsv")
+for (p in c(scores_path, feat_path, merged_all_path))
+  if (!file.exists(p)) stop("Not found: ", p,
+                            if (p != merged_all_path) "  (run Figure 4 first)")
 
-# ----------------------------
-# Fig4 PCA scores: the authoritative PCs AND the authoritative sample set
-# ----------------------------
-scores <- fread(scores_path)
-pc_cols <- paste0("PC", seq_len(n_expr_pcs))
-pc_cols <- pc_cols[pc_cols %in% names(scores)]
+# ------------------------------------------------------------
+# 2. Figure 4 PCs, which also define the tumor set
+# ------------------------------------------------------------
+scores  <- fread(scores_path)
+pc_cols <- intersect(paste0("PC", seq_len(n_expr_pcs)), names(scores))
 if (length(pc_cols) < 2) stop("pca_scores.tsv has fewer than 2 PCs.")
-message("[LOAD] Fig4 scores: ", nrow(scores), " samples, using ",
-        paste(pc_cols, collapse = ", "))
+message("[LOAD] Figure 4 scores: ", nrow(scores), " tumors, ", paste(pc_cols, collapse = ", "))
 
-# ----------------------------
-# merged_ALL + standardised keys
-# ----------------------------
+# ------------------------------------------------------------
+# 3. merged_ALL.csv, keyed <dataset>::<sample> as in Figure 4
+# ------------------------------------------------------------
 merged_all <- fread(merged_all_path)
 nms <- names(merged_all)
-
 ds_idx <- pick_col(nms, c("dataset", "cohort", "study", "source_id"))
 sm_idx <- pick_col(nms, c("sample", "tumor", "tumor_id", "sample_id"))
 sg_idx <- pick_col(nms, c("sample_global", "sample_key"))
 if (is.na(ds_idx)) stop("No dataset column in merged_ALL.")
 
+# sample id from a sample column, or from a <dataset>::<sample> column
 if (!is.na(sm_idx)) {
-  merged_all$dataset_raw <- merged_all[[ds_idx]]
-  merged_all$sample_raw  <- merged_all[[sm_idx]]
+  sample_raw <- merged_all[[sm_idx]]
 } else if (!is.na(sg_idx)) {
-  merged_all$dataset_raw <- merged_all[[ds_idx]]
-  merged_all$sample_raw  <- sub("^.*::", "", as.character(merged_all[[sg_idx]]))
+  sample_raw <- sub("^.*::", "", as.character(merged_all[[sg_idx]]))
 } else stop("No sample column in merged_ALL.")
 
-merged_all$dataset <- canon_dataset(merged_all$dataset_raw)
-merged_all$sample  <- canon_sample(merged_all$sample_raw)
-merged_all$sample  <- strip_dataset_prefix(merged_all$sample, merged_all$dataset)
+merged_all$dataset    <- canon_dataset(merged_all[[ds_idx]])
+merged_all$sample     <- strip_dataset_prefix(canon_sample(sample_raw), merged_all$dataset)
 merged_all$sample_key <- paste(merged_all$dataset, merged_all$sample, sep = "::")
 
-if (!("subtype" %in% names(merged_all))) stop("merged_ALL missing 'subtype'.")
-
-merged_all$subtype_simple <- as.character(merged_all$subtype)
-merged_all$subtype_simple[merged_all$subtype_simple == "Immunoreactive"] <- "IMR"
-merged_all$subtype_simple[merged_all$subtype_simple == "Differentiated"] <- "DIF"
-merged_all$subtype_simple[merged_all$subtype_simple == "Proliferative"]  <- "PRO"
-merged_all$subtype_simple[merged_all$subtype_simple == "Mesenchymal"]    <- "MES"
-merged_all$subtype_simple <- factor(merged_all$subtype_simple,
-                                    levels = c("IMR", "DIF", "PRO", "MES"))
-
+# consensusOV call as IMR / DIF / PRO / MES
+if (!"subtype" %in% names(merged_all)) stop("merged_ALL is missing 'subtype'.")
+long_names <- c(Immunoreactive = "IMR", Differentiated = "DIF",
+                Proliferative = "PRO", Mesenchymal = "MES")
+call <- as.character(merged_all$subtype)
+call[call %in% names(long_names)] <- long_names[call[call %in% names(long_names)]]
+merged_all$subtype_simple <- factor(call, levels = c("IMR", "DIF", "PRO", "MES"))
 message("[LOAD] merged_ALL rows: ", nrow(merged_all))
 
-# ----------------------------
-# Proportion columns
-# ----------------------------
-exclude_cols <- unique(c("dataset_raw", "sample_raw", "dataset", "sample",
-                         "sample_key", "subtype", "subtype_simple", "margin",
-                         "IMR", "DIF", "PRO", "MES"))
-
+# Proportion columns: every remaining numeric-like column whose values lie
+# between 0 and 1.
+non_prop <- c("dataset", "sample", "sample_key", "subtype", "subtype_simple",
+              "margin", "IMR", "DIF", "PRO", "MES", nms[na.omit(c(ds_idx, sm_idx, sg_idx))])
 looks_like_prop <- function(v) {
   v <- v[is.finite(v)]
   if (length(v) < 20) return(FALSE)
-  q <- quantile(v, c(0.01, 0.99), na.rm = TRUE)
-  (q[[1]] >= -0.05 && q[[2]] <= 1.05)
+  q <- quantile(v, c(0.01, 0.99))
+  q[[1]] >= -0.05 && q[[2]] <= 1.05
 }
+prop_cols <- Filter(function(cn) looks_like_prop(coerce_numeric(merged_all[[cn]])),
+                    setdiff(names(merged_all), non_prop))
+if (!length(prop_cols)) stop("No proportion columns detected.")
+message("[INFO] proportion columns (", length(prop_cols), "): ", paste(prop_cols, collapse = ", "))
 
-prop_cols <- character(0)
-for (cn in setdiff(names(merged_all), exclude_cols)) {
-  v <- merged_all[[cn]]
-  v <- if (is.numeric(v) || is.integer(v)) v else coerce_numeric(v)
-  if (looks_like_prop(v)) prop_cols <- c(prop_cols, cn)
-}
-prop_cols <- unique(prop_cols)
-if (!length(prop_cols)) stop("No cell-type proportion columns detected.")
-message("[INFO] prop_cols (n=", length(prop_cols), "): ",
-        paste(prop_cols, collapse = ", "))
-
-# ----------------------------
-# Join. The Fig4 sample set is the constraint: any tumour not in the
-# Fig4 PCA is not in Fig5 either, so the two figures describe the same
-# cohort.
-# ----------------------------
+# ------------------------------------------------------------
+# 4. One row per tumor in the Figure 4 PCA
+#
+# The Figure 4 PCs are named gPC1 to gPCn ("global") so they cannot be
+# confused with the PCs 03_lodo_models.R fits within each fold.
+# ------------------------------------------------------------
 dt <- merged_all[, c("sample_key", "dataset", "subtype_simple",
                      "IMR", "DIF", "PRO", "MES", prop_cols), with = FALSE]
-for (cn in c(prop_cols, "IMR", "DIF", "PRO", "MES"))
-  if (cn %in% names(dt)) dt[[cn]] <- coerce_numeric(dt[[cn]])
+for (cn in c(prop_cols, "IMR", "DIF", "PRO", "MES")) dt[[cn]] <- coerce_numeric(dt[[cn]])
 
-# Prefixed with "g" (global) because 04 refits a PCA per LODO fold and
-# names those columns PC1..PCn. Merging fold scores into a dt that
-# already had PC1..PCn produced PC1.x / PC1.y, so the model formulas
-# referenced columns that no longer existed and every fold silently
-# returned NULL. The two are different quantities and now have
-# different names.
-i <- match(dt$sample_key, scores$sample_key)
 gpc_cols <- paste0("g", pc_cols)
+i <- match(dt$sample_key, scores$sample_key)
 for (k in seq_along(pc_cols)) dt[[gpc_cols[k]]] <- scores[[pc_cols[k]]][i]
 
 n_before <- nrow(dt)
 dt <- dt[!is.na(subtype_simple) & !is.na(dt[[gpc_cols[1]]])]
 
-# ------------------------------------------------------------
-# TCGA is profiled on two platforms, and 226 patients appear on both.
-# Left in, every pooled analysis counts those patients twice: once in
-# the prediction folds, and once more in the survival meta-analysis,
-# where their events are also double counted.
-#
-# For a patient on both, the RNA-seq profile is kept and the microarray
-# copy dropped. Dropping it here rather than in each analysis means one
-# decision, applied once, that everything downstream inherits.
-# ------------------------------------------------------------
-dt[, .bare := sub("^[^:]+::", "", sample_key)]
-tcga_rnaseq <- dt[dataset == "TCGA_RNASeqV2", .bare]
-dup_array   <- dt$dataset == "TCGA_microarray" & dt$.bare %in% tcga_rnaseq
+# Check: no TCGA patient should appear on both platforms, since Figure 4
+# already kept one profile each. A nonzero count means the Figure 4
+# deduplication and this sample keying disagree.
+bare <- sub("^[^:]+::", "", dt$sample_key)
+dup_array <- dt$dataset == "TCGA_microarray" & bare %in% bare[dt$dataset == "TCGA_RNASeqV2"]
 if (any(dup_array)) {
-  message("[DEDUP] ", sum(dup_array), " TCGA patients appear on both ",
-          "platforms; keeping the RNA-seq profile")
+  warning(sum(dup_array), " TCGA patients are on both platforms after the Figure 4 ",
+          "join; dropping their array profiles. Check the Figure 4 deduplication.")
   dt <- dt[!dup_array]
 }
-dt[, .bare := NULL]
-message("[JOIN] ", n_before, " -> ", nrow(dt),
-        " tumours with both a subtype call and Fig4 PC coordinates")
-if (nrow(dt) < 100) stop("Too few tumours after the join.")
+message("[JOIN] ", n_before, " -> ", nrow(dt), " tumors with a subtype call and Figure 4 PCs")
+if (nrow(dt) < 100) stop("Too few tumors after the join.")
 
-cat("\nPer-cohort counts entering Fig5:\n")
-print(dt[, .N, by = dataset][order(-N)])
-cat("\nSubtype counts:\n"); print(table(dt$subtype_simple))
-
+cat("\nTumors per cohort:\n"); print(dt[, .N, by = dataset][order(-N)])
+cat("\nSubtype counts:\n");   print(table(dt$subtype_simple))
 classes <- levels(dt$subtype_simple)
 
-# ============================================================
-# expr_z - rebuilt with the corrected preprocessing
-#
-# 04 refits the PCA inside each LODO fold on training data only, which is
-# the right design: using the globally fitted Fig4 PCs as model features
-# would leak the held-out cohort into the projection. So the expression
-# matrix is still needed - but it must be built the same way Fig4 builds
-# it, or the fold-wise PCs inherit the problems Fig4's PCA no longer has.
-#
-# Same three rules as scripts/fig4/01_pca_loadings_ALL.R: detect linear
-# scale by magnitude, quantile normalise per sample within cohort, and
-# use Fig4's shared feature gene set rather than re-deriving one.
-# ============================================================
-feat_path <- file.path(fig4_dir, "pca_feature_genes_common.tsv")
-if (!file.exists(feat_path)) stop("Missing ", feat_path)
+# ------------------------------------------------------------
+# 5. Expression matrix, processed as in scripts/fig4/01_pca.R
+# ------------------------------------------------------------
 feat_genes <- as.character(fread(feat_path)[[1]])
-message("\n[EXPR] Fig4 feature genes: ", length(feat_genes))
+message("\n[EXPR] Figure 4 feature genes: ", length(feat_genes), "; reading ", in_dir)
 
-in_dir <- if (length(args) >= 5) args[5] else "data_local/deconvolution_input"
-message("[EXPR] expression dir: ", in_dir)
-
-should_log1p_mag <- function(mat) {
-  vals <- as.numeric(mat[seq_len(min(nrow(mat), 500)), seq_len(min(ncol(mat), 100))])
-  vals <- vals[is.finite(vals)]
-  if (!length(vals)) return(FALSE)
-  (as.numeric(quantile(vals, 0.99, na.rm = TRUE)) > 50 || max(vals, na.rm = TRUE) > 1000)
-}
-
-quantile_normalize <- function(mat) {
-  ranks <- apply(mat, 2, function(v) rank(v, na.last = "keep", ties.method = "average"))
-  ref <- rowMeans(apply(mat, 2, function(v) sort(v, na.last = TRUE)), na.rm = TRUE)
-  out <- apply(ranks, 2, function(r) {
-    ok <- !is.na(r); v <- rep(NA_real_, length(r))
-    v[ok] <- approx(seq_along(ref), ref, xout = r[ok], rule = 2)$y
-    v
-  })
-  dimnames(out) <- dimnames(mat)
-  out
-}
-
-all_files <- list.files(in_dir, full.names = TRUE)
-data_files <- all_files[vapply(basename(all_files), is_expr_matrix_file, logical(1))]
+data_files <- list.files(in_dir, full.names = TRUE)
+data_files <- data_files[vapply(basename(data_files), is_expr_matrix_file, logical(1))]
 ds_ids <- canon_dataset(vapply(data_files, get_dataset_id_raw, character(1)))
-keep_ds <- !duplicated(ds_ids) & ds_ids %in% unique(dt$dataset)
-data_files <- data_files[keep_ds]; ds_ids <- ds_ids[keep_ds]
+keep <- !duplicated(ds_ids) & ds_ids %in% unique(dt$dataset)
+data_files <- data_files[keep]; ds_ids <- ds_ids[keep]
 names(data_files) <- ds_ids
-message("[EXPR] cohorts: ", paste(sort(ds_ids), collapse = ", "))
 
 expr_list <- list()
 for (ds in sort(ds_ids)) {
@@ -247,34 +190,23 @@ for (ds in sort(ds_ids)) {
   z <- zscore_genes(mat[g, , drop = FALSE])
   colnames(z) <- paste(ds, colnames(z), sep = "::")
   expr_list[[ds]] <- z
-  message("[EXPR] ", ds, ": ", length(g), " genes x ", ncol(z), " samples")
+  message("[EXPR] ", ds, ": ", length(g), " genes x ", ncol(z), " tumors")
 }
 
 common_genes <- Reduce(intersect, lapply(expr_list, rownames))
 expr_z <- do.call(cbind, lapply(expr_list, function(m) m[common_genes, , drop = FALSE]))
 expr_z <- expr_z[, intersect(colnames(expr_z), dt$sample_key), drop = FALSE]
-message("[EXPR] expr_z: ", nrow(expr_z), " genes x ", ncol(expr_z), " samples")
-
 dt <- dt[sample_key %in% colnames(expr_z)]
-message("[EXPR] dt after expr overlap: ", nrow(dt))
+message("[EXPR] ", nrow(expr_z), " genes x ", ncol(expr_z), " tumors; ",
+        nrow(dt), " tumors in the analysis table")
 
-saveRDS(list(
-  merged_all    = merged_all,
-  dt            = dt,
-  expr_z        = expr_z,
-  prop_cols     = prop_cols,
-  pc_cols       = pc_cols,      # names in the Fig4 scores file
-  gpc_cols      = gpc_cols,     # the same PCs as columns of dt
-  classes       = classes,
-  n_expr_pcs    = length(pc_cols),
-  fig4_dir      = fig4_dir
-), file.path(out_dir, "objects", "inputs_exprz_dt.rds"))
-
+# ------------------------------------------------------------
+# 6. Write
+# ------------------------------------------------------------
+saveRDS(list(merged_all = merged_all, dt = dt, expr_z = expr_z,
+             prop_cols = prop_cols, pc_cols = pc_cols, gpc_cols = gpc_cols,
+             classes = classes, n_expr_pcs = length(pc_cols), fig4_dir = fig4_dir),
+        file.path(out_dir, "objects", "inputs_exprz_dt.rds"))
 fwrite(data.table(sample_key = colnames(expr_z)),
        file.path(out_dir, "objects", "expr_sample_keys.tsv"), sep = "\t")
-
 message("[SAVE] ", file.path(out_dir, "objects", "inputs_exprz_dt.rds"))
-message("\nNOTE: 02's pooled PCA is now redundant - the Fig4 PCs are ",
-        "already columns of dt as gPC1..gPCn. The TCGA dedup block at the top of ",
-        "04 is also redundant: those samples never enter, because the Fig4 ",
-        "sample set already excludes them.")

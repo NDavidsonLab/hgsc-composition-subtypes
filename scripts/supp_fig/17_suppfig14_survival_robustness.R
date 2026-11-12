@@ -1,41 +1,42 @@
 #!/usr/bin/env Rscript
 # ============================================================
-# 17  Supplementary Figure 14: the survival result under leave-one-cohort-
-#     out re-estimation, model diagnostics, and covariate collinearity
-#
-# Figure 5 pools the survival cohorts by random effects and reports that
-# subtype hazard ratios attenuate once composition enters the model. That
-# claim rests on a pooled estimate, on the proportional hazards
-# assumption, and on the compositional covariates being separable from
-# one another. This tests all three.
+# Supplementary Figure 14: the Figure 5 survival meta-analysis left one
+# cohort out at a time, its heterogeneity, proportional hazards, and
+# correlation among the composition terms
 #
 # Panels:
-#   A  each pooled hazard ratio re-estimated with one cohort left out,
-#      so a single cohort driving the pooled value would be visible
-#   B  heterogeneity of the pooled estimates, I2, with and without
-#      composition in the model
-#   C  Schoenfeld residual tests of the proportional hazards assumption,
-#      per term and globally, in every cohort
-#   D  correlation among the compositional covariates within each cohort.
-#      The nine proportions sum to one, so the three fitted together are
-#      not independent and the strength of that dependence belongs in the
-#      record.
 #
-# Inputs (results/Fig5_prediction/survival, from scripts/fig5 07):
-#   Fig5_survival_meta_percohort.tsv    per-cohort estimates, A and B
-#   objects/survival_joined.rds         per-tumor table, C and D
+#   S14A  pooled hazard ratio against MES per subtype, with and without
+#         composition: the full DerSimonian-Laird estimate (colored, 95% CI)
+#         and each leave-one-cohort-out estimate (gray)
+#   S14B  I2 of each pooled estimate
+#   S14C  Schoenfeld residual test p per term and globally (filled), per
+#         cohort, for the subtype + composition + clinical model of Fig.
+#         5F; point size by cohort n, p = 0.05 dashed
+#   S14D  Spearman correlation between each pair of composition terms
+#         within each cohort (gray), median across cohorts (filled)
 #
-# Outputs (results/supp_fig):
-#   SuppFig14A.png  SuppFig14B.png  SuppFig14C.png  SuppFig14D.png
-#   SuppFig14A_with_legend.png    a reference copy of A with its legend,
-#                                 for checking the hand-drawn one; not a panel
-#   SuppFig14AB_loco.tsv  SuppFig14C_ph_tests.tsv  SuppFig14D_collinearity.tsv
+# Outputs, written to [--out_dir] (default results/supp_fig):
 #
-# Usage (from the repo root):
+#   SuppFig14A.png to SuppFig14D.png  PNG at 300 dpi
+#   SuppFig14A_with_legend.png        S14A with its legend drawn, for
+#                                     checking the legend added by hand;
+#                                     not a panel
+#   SuppFig14AB_loco.tsv              full and leave-one-out pooled HRs,
+#                                     I2, tau2, heterogeneity p
+#   SuppFig14C_ph_tests.tsv           cox.zph per cohort and term
+#   SuppFig14D_collinearity.tsv       per cohort and pair: Spearman rho
+#
+# Usage, from the repository root (normally run through 99_run_SuppFigs.R):
+#
 #   Rscript scripts/supp_fig/17_suppfig14_survival_robustness.R \
 #     [--surv_dir results/Fig5_prediction/survival] [--out_dir results/supp_fig]
 #
-# Nothing here is random. Legends are drawn by hand on the assembled
+# Inputs, from scripts/fig5/06_survival_meta.R (in --surv_dir):
+#   Fig5_survival_meta_percohort.tsv   per-cohort estimates; S14A, S14B
+#   objects/survival_joined.rds        per-tumor table; S14C, S14D
+#
+# Nothing here is random. Legends are added by hand on the assembled
 # figure; what each panel needs is printed at the end of the run.
 # ============================================================
 
@@ -51,7 +52,7 @@ suppressPackageStartupMessages({
 })
 source(file.path(.here, "00_helpers.R"))
 
-INK <- "black"; RULE <- "grey15"
+INK <- "black"; RULE <- "gray15"
 
 COHORT_DISPLAY <- c("TCGA_microarray" = "TCGA (array)",
                     "TCGA.RNASeqV2_eset" = "TCGA (RNA-seq)",
@@ -69,21 +70,22 @@ display_cohort <- function(x) {
 surv_dir <- opt("surv_dir", "results/Fig5_prediction/survival")
 out_dir  <- opt("out_dir", PATHS$out_dir)
 if (!dir.exists(surv_dir))
-  stop("Not found: ", surv_dir, "\n  It is built by scripts/fig5 (07).", call. = FALSE)
+  stop("Not found: ", surv_dir, "\n  It is written by scripts/fig5/06_survival_meta.R.", call. = FALSE)
 dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
 
-# th_dot, from 05_fig5B so the panels match Fig. 5
+# th_dot, as in scripts/fig5/04_fig5BCDE_performance.R, so the panels
+# match Fig. 5
 th_dot <- theme_classic(base_size = 28) +
-  theme(panel.border = element_rect(fill = NA, colour = RULE, linewidth = 1.1),
-        axis.line = element_line(linewidth = 1.1, colour = RULE),
-        axis.ticks = element_line(linewidth = 1.1, colour = RULE),
+  theme(panel.border = element_rect(fill = NA, color = RULE, linewidth = 1.1),
+        axis.line = element_line(linewidth = 1.1, color = RULE),
+        axis.ticks = element_line(linewidth = 1.1, color = RULE),
         axis.ticks.y = element_blank(),
         axis.title.y = element_blank(),
-        axis.text = element_text(size = 26, colour = INK),
-        axis.text.x = element_text(size = 22, colour = INK),
-        axis.title.x = element_text(size = 22, colour = INK),
+        axis.text = element_text(size = 26, color = INK),
+        axis.text.x = element_text(size = 22, color = INK),
+        axis.title.x = element_text(size = 22, color = INK),
         strip.background = element_blank(),
-        strip.text = element_text(size = 22, colour = INK),
+        strip.text = element_text(size = 22, color = INK),
         legend.position = "none",
         plot.margin = margin(6, 10, 6, 4))
 # Legends are drawn by hand on the assembled figure; th_dot already sets
@@ -92,7 +94,7 @@ th_dot <- theme_classic(base_size = 28) +
 
 
 # ------------------------------------------------------------
-# DerSimonian-Laird, the same estimator 07 uses, so a leave-one-out
+# DerSimonian-Laird, as in scripts/fig5/06_survival_meta.R, so a leave-one-out
 # estimate is comparable to the pooled value it is compared against
 # ------------------------------------------------------------
 dl_pool <- function(loghr, se) {
@@ -118,7 +120,7 @@ dl_pool <- function(loghr, se) {
 per_file <- file.path(surv_dir, "Fig5_survival_meta_percohort.tsv")
 if (!file.exists(per_file)) {
   alt <- list.files(surv_dir, pattern = "percohort.*\\.tsv$", full.names = TRUE)
-  if (!length(alt)) stop("Not found: ", per_file, "\n  It is written by scripts/fig5 (07).",
+  if (!length(alt)) stop("Not found: ", per_file, "\n  It is written by scripts/fig5/06_survival_meta.R.",
                          call. = FALSE)
   per_file <- alt[1]
   message("[LOAD] using ", per_file)
@@ -180,14 +182,14 @@ a_dt[, term := factor(term, levels = rev(sub_terms))]
 a_full[, term := factor(term, levels = rev(sub_terms))]
 
 pA <- ggplot(a_dt, aes(HR, term, shape = model)) +
-  geom_vline(xintercept = 1, linetype = "dashed", colour = "grey55",
+  geom_vline(xintercept = 1, linetype = "dashed", color = "gray55",
              linewidth = 1.1) +
-  geom_point(colour = "grey70", size = 3.4, alpha = 0.85,
+  geom_point(color = "gray70", size = 3.4, alpha = 0.85,
              position = position_dodge(width = 0.55)) +
   geom_errorbar(data = a_full, aes(xmin = lo, xmax = hi), orientation = "y",
-                width = 0.24, colour = INK, linewidth = 1.2,
+                width = 0.24, color = INK, linewidth = 1.2,
                 position = position_dodge(width = 0.55)) +
-  geom_point(data = a_full, aes(fill = term), size = 6.6, colour = INK,
+  geom_point(data = a_full, aes(fill = term), size = 6.6, color = INK,
              stroke = 1.1, position = position_dodge(width = 0.55)) +
   scale_fill_subtype() +
   scale_shape_manual(values = c(21, 24), name = NULL) +
@@ -209,7 +211,7 @@ print(as.data.frame(b_dt[, .(term, model, k,
       row.names = FALSE)
 
 pB <- ggplot(b_dt, aes(100 * I2, term, shape = model)) +
-  geom_point(aes(fill = term), size = 6.6, colour = INK, stroke = 1.1,
+  geom_point(aes(fill = term), size = 6.6, color = INK, stroke = 1.1,
              position = position_dodge(width = 0.55)) +
   scale_fill_subtype() +
   scale_shape_manual(values = c(21, 24), name = NULL) +
@@ -225,7 +227,7 @@ pC <- NULL; pD <- NULL
 obj_file <- file.path(surv_dir, "objects", "survival_joined.rds")
 if (!file.exists(obj_file)) {
   message("[DIAG] ", obj_file, " not found; panels C and D skipped. ",
-          "Rerun 07_survival_meta.R with the saveRDS patch.")
+          "It is written by scripts/fig5/06_survival_meta.R.")
 } else {
   ob <- readRDS(obj_file)
   J <- as.data.table(ob$J)
@@ -278,14 +280,13 @@ if (!file.exists(obj_file)) {
 
     zph[, cohort := factor(cohort, levels = rev(sort(unique(cohort))))]
     pC <- ggplot(zph, aes(p_value, cohort)) +
-      geom_vline(xintercept = 0.05, linetype = "dashed", colour = "grey55",
+      geom_vline(xintercept = 0.05, linetype = "dashed", color = "gray55",
                  linewidth = 1.1) +
-      # point area tracks cohort size: a non-significant test in a small
-      # cohort is weak evidence of proportional hazards rather than
-      # evidence against a violation
+      # point area tracks cohort size, since a test in a small cohort has
+      # little power
       geom_point(aes(fill = term_lab == "Global", size = n), shape = 21,
-                 colour = INK, stroke = 0.9, alpha = 0.9) +
-      scale_fill_manual(values = c("TRUE" = "grey25", "FALSE" = "white"),
+                 color = INK, stroke = 0.9, alpha = 0.9) +
+      scale_fill_manual(values = c("TRUE" = "gray25", "FALSE" = "white"),
                         guide = "none") +
       scale_size_area(max_size = 9, limits = c(0, max(zph$n, na.rm = TRUE)),
                       guide = "none") +
@@ -325,20 +326,20 @@ if (!file.exists(obj_file)) {
 
     cr[, pair := factor(pair, levels = rev(sort(unique(pair))))]
     pD <- ggplot(cr, aes(rho, pair)) +
-      geom_vline(xintercept = 0, linetype = "dashed", colour = "grey55",
+      geom_vline(xintercept = 0, linetype = "dashed", color = "gray55",
                  linewidth = 1.1) +
-      geom_point(colour = "grey70", size = 3.4, alpha = 0.85) +
+      geom_point(color = "gray70", size = 3.4, alpha = 0.85) +
       stat_summary(fun = median, geom = "point", shape = 21, size = 6.6,
-                   fill = "grey25", colour = INK, stroke = 1.1) +
+                   fill = "gray25", color = INK, stroke = 1.1) +
       scale_x_continuous(limits = c(-1, 1), breaks = c(-1, 0, 1)) +
       scale_y_discrete(expand = expansion(add = c(0.6, 0.6))) +
       labs(x = expression("Spearman " * rho * ", within cohort")) +
       th_dot +
       # the pair names are long, so this panel is set smaller than the
       # others rather than being given more width
-      theme(axis.text.y = element_text(size = 22, colour = INK),
-            axis.text.x = element_text(size = 22, colour = INK),
-            axis.title.x = element_text(size = 22, colour = INK))
+      theme(axis.text.y = element_text(size = 22, color = INK),
+            axis.text.x = element_text(size = 22, color = INK),
+            axis.title.x = element_text(size = 22, color = INK))
   }
 }
 
@@ -350,24 +351,24 @@ pA_ref <- pA +
         legend.margin = margin(0, 0, 2, 0),
         legend.box.spacing = unit(2, "pt"),
         legend.key.height = unit(0.9, "lines"),
-        legend.text = element_text(size = 14, colour = INK)) +
+        legend.text = element_text(size = 14, color = INK)) +
   guides(shape = guide_legend(order = 1),
          fill = guide_legend(order = 2, override.aes = list(shape = 21)))
 
 cat("\n=== LEGENDS TO ADD BY HAND ===\n")
 cat("  A  shape: circle = Subtype, triangle = Subtype + composition\n")
-cat("     grey points are the ", uniqueN(per$cohort),
+cat("     gray points are the ", uniqueN(per$cohort),
     " leave-one-cohort-out estimates;\n", sep = "")
-cat("     the coloured point and bar are the full pooled estimate\n")
-cat("     fill: subtype colours, hazard ratio against ", REF_SUB_LAB, "\n", sep = "")
+cat("     the colored point and bar are the full pooled estimate\n")
+cat("     fill: subtype colors, hazard ratio against ", REF_SUB_LAB, "\n", sep = "")
 cat("  B  shape: circle = Subtype, triangle = Subtype + composition\n")
-cat("     fill: subtype colours\n")
+cat("     fill: subtype colors\n")
 if (!is.null(pC))
   cat("  C  fill: filled = global test, open = individual model term\n",
       "     point area is proportional to the number of tumors in that\n",
       "     cohort; dashed line at p = 0.05\n", sep = "")
 if (!is.null(pD))
-  cat("  D  grey points are cohorts; the filled point is the median\n",
+  cat("  D  gray points are cohorts; the filled point is the median\n",
       "     across cohorts\n", sep = "")
 cat("\n")
 

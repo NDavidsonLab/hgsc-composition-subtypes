@@ -1,48 +1,7 @@
-SUPPLEMENTARY FIGURES S1 TO S14
-scripts/supp_fig
+# Supplementary Figures S1 to S14: how to run
 
-============================================================
-WHAT IS HERE
-============================================================
-
-  00_helpers.R        sourced by every plotting script; not run on its own.
-                      Paths, the subtype-table loader, compartment and
-                      cohort names, the shared compartment grid (S2, S7,
-                      S9, S10), PNG and TSV writers, SEED = 302.
-
-  Preparation
-  01_build_h5ad_GSE217517.py    GSE217517 annotated h5ad, for the S5 row
-  02_extract_sc_metadata.py     one row per cell from the reference, for S1
-  03_deconvolution_recovery.R   InstaPrism on titration_all, for S4 C and D
-
-  Figures
-  04_suppfig1_reference.R             S1   the single-cell reference
-  05_suppfig2_compartment_grid.R      S2   36 pairings, reconstituted tumors
-  06_suppfig3_margins.R               S3   call margin, two builds
-  07_suppfig4_range.R                 S4   composition range and recovery
-  08_suppfig5_titration.R             S5   nine titrations, strips, saturation
-  09_suppfig6_malignant_identity.R    S6   donor and site at fixed composition
-  10_suppfig7_unconstrained_grid.R    S7   36 pairings, uniform and empirical
-  11_suppfig8_cohorts.R               S8   the primary cohorts
-  12_suppfig9_primary_grid.R          S9   36 pairings, primary tumors
-  13_suppfig10_ivich.R                S10  the expanded reference
-  14_suppfig11_pca_structure.R        S11  PCA against cohort and platform
-  15_suppfig12_axis_content.R         S12  loadings and Hallmark GSEA
-  16_suppfig13_prediction_robustness.R  S13  prediction robustness
-  17_suppfig14_survival_robustness.R  S14  survival robustness
-
-  99_run_SuppFigs.R   the driver
-
-Every script runs from the repository root with no arguments; the
-defaults point at the paths below. Each prints its usage and inputs in
-its header.
-
-
-============================================================
-RUNNING IT
-============================================================
-
-Inside the analysis image, repository mounted at /work:
+From the repository root, inside the analysis image, after the
+simulation and deconvolution pipelines and Figures 4 and 5:
 
     docker run --rm -it \
       --user $(id -u):$(id -g) \
@@ -65,91 +24,112 @@ Options:
                          S4, 01 for S5)
     --force              rerun 02 and 03 even if their outputs are current
     --build_gse217517    build the GSE217517 h5ad, titration and subtype
-                         table where missing
+                         table where missing (several hours)
     --gse217517_dir DIR  where the GSE217517 data are mounted
                          (default /refs/GSE217517)
     --n_perm 200         permutations for S13C
 
-The driver names every missing input before it starts. A figure whose
-required inputs are absent is skipped with the reason; a figure that
-fails is recorded and the run carries on. The summary at the end lists
-each step as ok, skipped or FAILED, and the exit status is non-zero if
-anything failed. Outputs are all in results/supp_fig.
+The driver names every missing input before it starts, skips a figure
+whose required inputs are absent, and carries on past a figure that
+fails. The summary at the end lists each step as ok, skipped or FAILED.
+02 and 03 are skipped when their outputs are newer than their inputs.
 
-02 and 03 are skipped when their outputs are newer than their inputs,
-so a rerun after changing only a plotting script goes straight to the
-figures.
+Every script can also be run alone from the repository root; the
+defaults point at the paths below, and each header lists its options.
 
+## The scripts
 
-============================================================
-WHAT HAS TO EXIST FIRST
-============================================================
+    00_helpers.R          sourced by every R script: paths, the subtype
+                          table loader, compartment names, the
+                          compartment grid (S2, S7, S9, S10), PNG and TSV
+                          writers, SEED = 302
 
-This directory builds nothing upstream. In run order:
+    Preparation
+    01_build_h5ad_GSE217517.py    GSE217517 h5ad, for the S5A strip row
+    02_extract_sc_metadata.py     one row per cell of the reference, for S1
+    03_deconvolution_recovery.R   InstaPrism on titration_all, for S4C, S4D
 
-  1. reference/                 GSE180661 fetched and split
-  2. simulation/snakemake       data_local/simulation/SingleCell.h5ad
-                                data_local/simulation/<design>/*_df.csv
-                                results/simulation/subtypes_<design>.csv
-                                for native, epithelial, titration_all,
-                                specificity_q50, specificity_noeq, site,
-                                baseline, empirical
-  3. deconvolution/             data_local/deconvolution/merged/merged_ALL.csv
-  4. scripts/fig4               results/Fig4_PCA_expression/
-                                  pca_scores.tsv
-                                  pca_variance_explained.tsv
-                                  pca_loadings_with_genes.tsv
-                                  the within-cohort reproducibility values
-                                  (found by name pattern)
-  5. scripts/fig5               results/Fig5_prediction/
-                                  LODO_all_probabilities.tsv
-                                  objects/inputs_exprz_dt.rds
-                                  survival/ (per-cohort meta table,
-                                    objects/survival_joined.rds)
+    Figures
+    04_suppfig1_reference.R               S1   the single-cell reference
+    05_suppfig2_compartment_grid.R        S2   36 pairings, reconstituted tumors
+    06_suppfig3_margins.R                 S3   call margin, two builds
+    07_suppfig4_range.R                   S4   composition range and recovery
+    08_suppfig5_titration.R               S5   nine titrations, saturation
+    09_suppfig6_malignant_identity.R      S6   donor and site at fixed composition
+    10_suppfig7_unconstrained_grid.R      S7   36 pairings, uniform and empirical
+    11_suppfig8_cohorts.R                 S8   the primary cohorts
+    12_suppfig9_primary_grid.R            S9   36 pairings, primary tumors
+    13_suppfig10_ivich.R                  S10  the expanded reference
+    14_suppfig11_pca_structure.R          S11  cohort and platform in the PCA
+    15_suppfig12_axis_content.R           S12  loadings and Hallmark GSEA
+    16_suppfig13_prediction_robustness.R  S13  prediction robustness
+    17_suppfig14_survival_robustness.R    S14  survival robustness
 
-Provided rather than derived, copy in by hand:
+    99_run_SuppFigs.R     the driver
+
+## What has to exist first
+
+Nothing upstream is built here. In run order:
+
+    1. reference/                 GSE180661 fetched and split
+    2. simulation/snakemake       data_local/simulation/SingleCell.h5ad
+                                  data_local/simulation/<design>/*_df.csv
+                                  results/simulation/subtypes_<design>.csv
+                                  for native, epithelial, titration_all,
+                                  specificity_q50, specificity_noeq, site,
+                                  baseline, empirical
+    3. deconvolution/             data_local/deconvolution/merged/merged_ALL.csv
+    4. scripts/fig4               results/Fig4_PCA_expression/
+                                    pca_scores.tsv
+                                    pca_variance_explained.tsv
+                                    pca_loadings_with_genes.tsv
+                                    Fig4C_values.tsv
+    5. scripts/fig5               results/Fig5_prediction/
+                                    LODO_all_probabilities.tsv
+                                    objects/inputs_exprz_dt.rds
+                                    survival/Fig5_survival_meta_percohort.tsv
+                                    survival/objects/survival_joined.rds
+
+Provided rather than derived, copied in by hand:
 
     data_local/deconvolution/instaprism_output_Schildkraut_with_adipocytes_Ivich.xlsx
 
-This is the Schildkraut cohort deconvolved against the fourteen-
-population reference of Ivich et al. S10 needs it and says so if it is
-missing.
+This is the Schildkraut cohort deconvolved against the 14-population
+reference of Ivich et al. S10 needs it.
 
+S13 also sources scripts/fig5/00_helpers.R for roc_from_scores.
 
-============================================================
-WHICH FIGURE READS WHAT
-============================================================
+## Which figure reads what
 
-  S1   data_local/simulation/sc_cells.tsv (02); checks panel D against
-       subtypes_native.csv
-  S2   subtypes_native, subtypes_epithelial (patient set)
-  S3   subtypes_native, subtypes_epithelial
-  S4   subtypes_native, subtypes_epithelial, merged_ALL.csv;
-       recovery_titration_all_proportions.tsv (03) for C and D
-  S5   subtypes_titration_all; anchors and subtypes_empirical optional;
-       merged_ALL.csv for the observed window
-  S6   subtypes_site, subtypes_specificity_q50, subtypes_specificity_noeq
-  S7   subtypes_baseline, subtypes_empirical
-  S8   merged_ALL.csv
-  S9   merged_ALL.csv
-  S10  merged_ALL.csv, the Ivich xlsx
-  S11  Fig. 4 PCA outputs, merged_ALL.csv for cohorts; the platform per
-       cohort is set in the script, matching Table S1
-  S12  results/Fig4_PCA_expression/pca_loadings_with_genes.tsv
-  S13  Fig. 5 LODO probabilities and objects/inputs_exprz_dt.rds
-  S14  results/Fig5_prediction/survival
+    S1   data_local/simulation/sc_cells.tsv (02); checks S1D against
+         subtypes_native.csv
+    S2   subtypes_native, subtypes_epithelial (patient set)
+    S3   subtypes_native, subtypes_epithelial
+    S4   subtypes_native, subtypes_epithelial, merged_ALL.csv;
+         recovery_titration_all_proportions.tsv (03) for S4C and S4D
+    S5   subtypes_titration_all; the anchor runs and subtypes_empirical
+         optional; merged_ALL.csv for the shaded range
+    S6   subtypes_site, subtypes_specificity_q50, subtypes_specificity_noeq
+    S7   subtypes_baseline, subtypes_empirical
+    S8   merged_ALL.csv
+    S9   merged_ALL.csv
+    S10  merged_ALL.csv, the Ivich xlsx
+    S11  Fig. 4 PCA tables and Fig4C_values.tsv (S11D); merged_ALL.csv
+         for cohorts; platform per cohort set in the script, matching
+         Table S1
+    S12  results/Fig4_PCA_expression/pca_loadings_with_genes.tsv
+    S13  Fig. 5 LODO probabilities and objects/inputs_exprz_dt.rds
+    S14  results/Fig5_prediction/survival
 
-Where a figure can be drawn with part of its input, it is: S6 and S7
-draw whichever designs exist, S4 draws A and B without the recovery
-table, and S5 draws whichever strip rows exist.
+Where a figure can be drawn from part of its input, it is: S4 draws A
+and B without the recovery table, S5 draws whichever strip rows exist,
+S6 and S7 draw whichever designs exist, and S11 skips D without
+Fig4C_values.tsv.
 
+## S5A strip rows
 
-============================================================
-S5 STRIP ROWS
-============================================================
-
-The four-row strips under each S5 titration need three anchor runs that
-are not among the ten simulation designs, plus the GSE217517 run:
+The strips under each S5A titration have rows from three anchor runs
+that are not among the simulation designs, plus the GSE217517 run:
 
     titration_q25_all   titration_q50_all   titration_q75_all
     titration_gse217517
@@ -165,59 +145,37 @@ anchors, add to DESIGNS in simulation/snakemake/Snakefile:
 
 then snakemake -j 1 as usual. Each is a run the size of titration_all.
 
-The GSE217517 row needs a different h5ad, so it is built by this driver
-rather than by the Snakefile: --build_gse217517 runs 01, then
-simulate_designs.py and run_consensusov.R from simulation/snakemake
-with the same arguments as titration_all. That is the long step, several
-hours.
+The GSE217517 row needs a different h5ad, so it is built by this driver:
+--build_gse217517 runs 01, then simulate_designs.py and
+run_consensusov.R from simulation/snakemake with the same arguments as
+titration_all.
 
+## Outputs
 
-============================================================
-OUTPUTS
-============================================================
+All in results/supp_fig, PNG at 300 dpi, named by figure and panel
+(SuppFig1A.png to SuppFig14D.png; S2 is one panel, SuppFig2.png). Each
+figure also writes the tables behind its numbers, prefixed with the
+panel they belong to (e.g. SuppFig5A_crossovers.tsv). Each script's
+header lists its outputs.
 
-PNG at 300 dpi, named by figure and panel: SuppFig1A.png to
-SuppFig14D.png. S2 is one panel, SuppFig2.png. Each figure also writes
-the tables behind its numbers, prefixed with the panel they belong to
-(e.g. SuppFig5A_crossovers.tsv, SuppFig13C_permutation_null_seed302_n200.tsv).
+Two files are not panels: SuppFig4A_legend.png, the S4A legend for the
+assembly, and SuppFig14A_with_legend.png, S14A with its legend drawn, for
+checking the legend added by hand.
 
-SuppFig14A_with_legend.png is panel A with its legend drawn, for
-checking the hand-drawn legend. It is not part of the figure.
-
-Figure titles, axis titles and legends are added by hand on the
+Figure titles, axis titles and most legends are added by hand on the
 assembled figure, as for the main figures.
 
+## Seeds and caches
 
-============================================================
-SEEDS AND CACHES
-============================================================
-
-Seed 302 throughout, set where anything is random: InstaPrism in 03,
-the jitter in S3B, S6C, S8D and S13C, the subsampling in S5B, the point
-order in S11A and B, fgseaMultilevel in S12, and the permutations and
-fold PCAs in S13. 01 and 02 involve no randomness.
+Seed 302 wherever anything is random: InstaPrism in 03, the jitter in
+S3B, S6C, S8D and S13C, the subsampling in S5B, the point order in S11A
+and B, fgseaMultilevel in S12, and the permutations and fold PCAs in
+S13. 01 and 02 involve no randomness.
 
 S13 caches its permutation null (C) and gene-set AUCs (D) in
 results/supp_fig, since both refit the model many times; the first run
 is the slowest step here. The seed and permutation count are in the
-cache file names, and a cache older than objects/inputs_exprz_dt.rds is
-ignored, so rerunning Fig. 5 or changing --n_perm rebuilds it. --force_perm and
---force_genesets on the script itself rebuild regardless.
-
-
-============================================================
-NUMBERS THAT MOVED
-============================================================
-
-Against the previous versions:
-
-  S4C and S4D are now all nine compartments on titration_all, from 03,
-  where the fit table was three compartments. The recovery also closes
-  both true and inferred proportions over the shared cell types, where
-  only the true ones were, which moves bias and slope; rho barely moves.
-  The legend's slopes need updating from SuppFig4C_recovery_fits.tsv.
-
-  S5B, S3B, S6C, S8D and S13C moved from seed 1 or no seed to 302. The
-  saturation deviations in S5B shift slightly; the others are jitter.
-
-  S12 FDRs are now reproducible run to run.
+cache names, and a cache older than objects/inputs_exprz_dt.rds is
+ignored, so rerunning Figure 5 or changing --n_perm rebuilds it.
+--force_perm and --force_genesets on the script itself rebuild
+regardless.

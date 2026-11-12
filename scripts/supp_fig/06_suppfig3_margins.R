@@ -1,40 +1,37 @@
 #!/usr/bin/env Rscript
 # ============================================================
-# 06  Supplementary Figure 3: what the epithelial-only build does to
-#     classifier confidence
+# Supplementary Figure 3: call margin in the whole-tumor and
+# epithelial-only builds
 #
-# consensusOV was trained on bulk tumours, all of which contain stroma and
-# immune cells. A profile built from epithelial cells alone is outside
-# that domain, and this figure asks whether the calls it returns should be
-# read as subtype assignments at all.
+# The margin is the top consensusOV probability minus the second. Per
+# patient, the call and margin are taken from the probabilities averaged
+# over that patient's replicate mixtures.
 #
 # Panels:
-#   A  call margin per patient, whole tumour against epithelial only, with
-#      the identity line. Points below the line lost confidence when the
-#      other cells were removed.
-#   B  margin distribution in each build, split by the call made, so a
-#      collapse concentrated in one subtype is visible
 #
-# The call and margin are computed per patient from the probabilities
-# averaged over that patient's replicate mixtures, not averaged from the
-# per-mixture call and margin the subtype tables also carry. A patient's
-# call is the subtype of its mean profile.
+#   S3A  margin per patient, whole tumor (x) against epithelial only (y),
+#        with the identity line; points filled by the epithelial-only call
+#   S3B  margin by call in each build, jittered, median marked
 #
-# Inputs:
-#   results/simulation/subtypes_native.csv
-#   results/simulation/subtypes_epithelial.csv
+# The console log gives the median margin in each build and a paired
+# Wilcoxon test on the change.
 #
-# Outputs (results/supp_fig):
-#   SuppFig3A.png  SuppFig3B.png
-#   SuppFig3A_paired_calls.tsv  SuppFig3B_margins.tsv
+# Outputs, written to [--out_dir] (default results/supp_fig):
 #
-# Usage (from the repo root):
+#   SuppFig3A.png, SuppFig3B.png   PNG at 300 dpi
+#   SuppFig3A_paired_calls.tsv     per patient: call, top probability and
+#                                  margin in each build, and whether the
+#                                  call switched
+#   SuppFig3B_margins.tsv          per patient and build: call and margin
+#
+# Usage, from the repository root (normally run through 99_run_SuppFigs.R):
+#
 #   Rscript scripts/supp_fig/06_suppfig3_margins.R \
 #     [--native results/simulation/subtypes_native.csv] \
 #     [--epithelial results/simulation/subtypes_epithelial.csv] \
 #     [--out_dir results/supp_fig]
 #
-# Seed 302 fixes the horizontal jitter in panel B.
+# Seed 302 fixes the jitter in S3B.
 # ============================================================
 
 suppressPackageStartupMessages({
@@ -58,17 +55,17 @@ base_theme <- function(base = 38) {
     theme(
       legend.position = "none",
       strip.background = element_blank(),
-      strip.text  = element_text(size = base * 1.15, colour = INK,
+      strip.text  = element_text(size = base * 1.15, color = INK,
                                  margin = margin(2, 4, 10, 4)),
-      axis.text   = element_text(size = base * 1.05, colour = INK),
+      axis.text   = element_text(size = base * 1.05, color = INK),
       axis.title  = element_blank(),
-      axis.line   = element_line(linewidth = 1, colour = "black"),
-      axis.ticks  = element_line(linewidth = 1, colour = "black"),
+      axis.line   = element_line(linewidth = 1, color = "black"),
+      axis.ticks  = element_line(linewidth = 1, color = "black"),
       axis.ticks.length = unit(3, "pt"),
-      panel.border = element_rect(fill = NA, colour = "black", linewidth = 1),
+      panel.border = element_rect(fill = NA, color = "black", linewidth = 1),
       panel.spacing = unit(2.2, "lines"),
       plot.title  = element_text(size = base * 1.2, hjust = 0.5,
-                                 face = "plain", colour = INK),
+                                 face = "plain", color = INK),
       plot.margin = margin(12, 18, 12, 14)
     )
 }
@@ -78,7 +75,7 @@ per_patient <- function(path, label) {
                 need = c("id", "cell_type", "subtype", "values_ov", "donor")) %>%
     distinct(id, subtype, .keep_all = TRUE) %>%
     group_by(donor, subtype) %>%
-    summarise(prob = mean(values_ov), .groups = "drop")
+    summarize(prob = mean(values_ov), .groups = "drop")
 }
 
 nat <- per_patient(native_f, "native")
@@ -86,7 +83,7 @@ epi <- per_patient(epi_f, "epithelial")
 
 call_of <- function(d, tag) {
   d %>% group_by(donor) %>%
-    summarise(call = as.character(subtype)[which.max(prob)],
+    summarize(call = as.character(subtype)[which.max(prob)],
               top = max(prob),
               margin = max(prob) - sort(prob, decreasing = TRUE)[2],
               .groups = "drop") %>%
@@ -112,12 +109,12 @@ cat(sprintf("  paired Wilcoxon on the change in margin, p = %.3g\n\n", w$p.value
 save_tsv(paired, "SuppFig3A_paired_calls", out_dir)
 
 # ------------------------------------------------------------
-# A: margin, whole tumour against epithelial only
+# A: margin, whole tumor against epithelial only
 # ------------------------------------------------------------
 pA <- ggplot(paired, aes(native_margin, epi_margin)) +
   geom_abline(slope = 1, intercept = 0, linetype = "dashed",
-              colour = "grey55", linewidth = 1.6) +
-  geom_point(aes(fill = epi_call), shape = 21, colour = "black",
+              color = "gray55", linewidth = 1.6) +
+  geom_point(aes(fill = epi_call), shape = 21, color = "black",
              stroke = 0.8, size = 11, alpha = 0.9) +
   scale_fill_subtype() +
   coord_cartesian(xlim = c(0, 1), ylim = c(0, 1)) +
@@ -128,7 +125,7 @@ pA <- ggplot(paired, aes(native_margin, epi_margin)) +
   base_theme() +
   theme(aspect.ratio = 1, legend.position = "right",
         legend.title = element_blank(),
-        legend.text = element_text(size = 40, colour = INK),
+        legend.text = element_text(size = 40, color = INK),
         legend.key = element_blank()) +
   guides(fill = guide_legend(override.aes = list(size = 12))) +
   # titles and axis labels are written by hand on the assembled figure
@@ -147,7 +144,7 @@ mg <- bind_rows(
                                           "Epithelial cells only")))
 
 med <- mg %>% group_by(build, call) %>%
-  summarise(m = median(margin), n = n(), .groups = "drop")
+  summarize(m = median(margin), n = n(), .groups = "drop")
 
 cat("=== MARGIN BY CALL ===\n")
 print(as.data.frame(med %>% transmute(build, call, n, median = round(m, 3))),
@@ -156,11 +153,11 @@ save_tsv(mg, "SuppFig3B_margins", out_dir)
 
 pB <- ggplot(mg, aes(call, margin, fill = call)) +
   geom_point(position = position_jitter(width = 0.16, height = 0, seed = SEED),
-             shape = 21, colour = "black", stroke = 0.7,
+             shape = 21, color = "black", stroke = 0.7,
              size = 8.5, alpha = 0.85) +
   geom_crossbar(data = med, inherit.aes = FALSE,
                 aes(x = call, y = m, ymin = m, ymax = m),
-                width = 0.55, linewidth = 1.4, colour = "black", fatten = 0) +
+                width = 0.55, linewidth = 1.4, color = "black", fatten = 0) +
   scale_fill_subtype() +
   facet_wrap(~ build, nrow = 1) +
   coord_cartesian(ylim = c(0, 1)) +

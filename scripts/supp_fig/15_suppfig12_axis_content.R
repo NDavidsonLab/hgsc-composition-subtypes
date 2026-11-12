@@ -1,38 +1,34 @@
 #!/usr/bin/env Rscript
 # ============================================================
-# 15  Supplementary Figure 12: what the leading axes contain
-#
-# The genes and gene sets that define PC1 to PC4. These panels were built
-# for an earlier Figure 4 layout and are no longer in the main figure.
+# Supplementary Figure 12: gene loadings and Hallmark enrichment of PC1 to
+# PC4
 #
 # Panels:
-#   A-D  gene loadings for PC1 to PC4, the k largest in each direction
-#   E-H  Hallmark GSEA of the signed loadings for PC1 to PC4
 #
-# PC4 is included even though Fig. 4 reads only the first three, so the
-# panels tile evenly and a reader can see where the compositional
-# structure stops.
+#   S12A-D  the k largest positive and negative gene loadings on PC1 to
+#           PC4
+#   S12E-H  Hallmark GSEA of the signed loadings for PC1 to PC4 (fgsea),
+#           the top_n_dot pathways in each direction, point size by
+#           -log10 FDR
 #
-# The loadings are what generate each component, so the enrichment
-# restates the compositional interpretation rather than testing it
-# independently. That belongs in the legend.
+# Outputs, written to [--out_dir] (default results/supp_fig):
 #
-# Input:
-#   results/Fig4_PCA_expression/pca_loadings_with_genes.tsv
+#   SuppFig12A.png to SuppFig12H.png          PNG at 300 dpi
+#   SuppFig12<A-D>_loadings_top_bottom.tsv    genes drawn
+#   SuppFig12<E-H>_GSEA_Hallmark.tsv          full fgsea result
+#   SuppFig12<E-H>_GSEA_TOP<n>.tsv            top pathways per direction
 #
-# Outputs (results/supp_fig):
-#   SuppFig12A.png ... SuppFig12D.png   loadings, PC1 to PC4
-#   SuppFig12E.png ... SuppFig12H.png   GSEA, PC1 to PC4
-#   SuppFig12<panel>_loadings_top_bottom.tsv
-#   SuppFig12<panel>_GSEA_Hallmark.tsv  SuppFig12<panel>_GSEA_TOP<n>.tsv
+# Usage, from the repository root (normally run through 99_run_SuppFigs.R):
 #
-# Usage (from the repo root):
 #   Rscript scripts/supp_fig/15_suppfig12_axis_content.R \
 #     [--fig4_dir results/Fig4_PCA_expression] [--k 10] \
 #     [--top_n_dot 6] [--top_n_table 25] [--out_dir results/supp_fig]
 #
-# fgseaMultilevel estimates small p-values by sampling, so the seed (302)
-# is set before each component and the enrichment tables reproduce.
+# Input: pca_loadings_with_genes.tsv from scripts/fig4/01_pca.R, a gene
+# column and one column per PC.
+#
+# fgseaMultilevel estimates small p values by sampling, so seed 302 is set
+# before each component.
 # ============================================================
 
 suppressPackageStartupMessages({
@@ -88,9 +84,9 @@ make_loading_lollipop <- function(df, pc_col, k = 10, panel_name,
   save_tsv(out_tbl, paste0(panel_name, "_loadings_top_bottom"), out_dir)
 
   p <- ggplot(out_tbl, aes(x = loading, y = gene)) +
-    geom_vline(xintercept = 0, linetype = "dashed", linewidth = 0.85, color = "grey60") +
+    geom_vline(xintercept = 0, linetype = "dashed", linewidth = 0.85, color = "gray60") +
     geom_segment(aes(x = 0, xend = loading, yend = gene),
-                 linewidth = 0.8, color = "grey70") +
+                 linewidth = 0.8, color = "gray70") +
     geom_point(aes(color = direction), size = 5) +
     scale_color_manual(values = c(positive = pos_color, negative = neg_color), guide = "none") +
     theme_bw() +
@@ -185,7 +181,7 @@ plot_fgsea_dot <- function(fg, pc_label, top_n = 6, panel_name) {
 
   p <- ggplot(sub, aes(x = NES, y = pathway, size = -log10(padj))) +
     geom_point() +
-    geom_vline(xintercept = 0, linetype = "dashed", linewidth = 0.8, color = "grey60") +
+    geom_vline(xintercept = 0, linetype = "dashed", linewidth = 0.8, color = "gray60") +
     scale_size_continuous(range = c(2, 8)) +
     theme_bw() +
     theme(
@@ -197,7 +193,7 @@ plot_fgsea_dot <- function(fg, pc_label, top_n = 6, panel_name) {
       legend.text  = element_text(size = 20),
       legend.key.size = unit(0.6, "cm"),
       plot.title   = element_text(size = 34, hjust = 0.5, face = "plain",
-                                  colour = "grey10",
+                                  color = "gray10",
                                   margin = margin(0, 0, 10, 0)),
       panel.grid.major.y = element_blank(),
       panel.border = element_rect(color = "black", fill = NA, linewidth = 1.0),

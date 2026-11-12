@@ -1,47 +1,50 @@
 #!/usr/bin/env Rscript
 # ============================================================
-# 11  Supplementary Figure 8: what the primary cohorts look like
+# Supplementary Figure 8: the primary cohorts
 #
-# The compositional space the primary cohorts occupy, and how similar they
-# are to each other. This is where the observed window shaded in Fig. 2B,
-# 2C and S5 is defined, and where the claim that the subtypes recur
-# across independent cohorts is shown rather than cited.
+# Inferred composition, subtype frequency and call margin per cohort.
+# The 99th percentile of each compartment, pooled across cohorts, is the
+# range shaded in Fig. 2B, 2C and S5A.
 #
-# These cohorts were assembled under tumor-content criteria, so their
-# compositional range is narrower and more epithelial than tumors at
-# large. Composition still organizes the leading axes of expression
-# within it, which is the range in which consensusOV was defined and is
-# applied.
+# Panels, cohorts on the y axis:
 #
-# Panels, all in the grammar of Fig. 5C and 5F, cohorts on the y axis:
-#   A  inferred proportion per compartment per cohort, median with the
-#      5th to 95th percentile, pooled median marked
-#   B  median composition per cohort, three compartments stacked
-#   C  subtype frequency per cohort
-#   D  call margin per cohort, the highest subtype probability minus the
-#      second
+#   S8A  inferred proportion per compartment per cohort: median and 5th to
+#        95th percentile, point size by cohort n, pooled median dashed
+#   S8B  median composition per cohort in three groups (epithelial,
+#        stromal, immune): each tumor's cell types summed into its group,
+#        then the median taken across tumors
+#   S8C  subtype frequency per cohort
+#   S8D  call margin per tumor (top probability minus the second),
+#        jittered, cohort median marked, pooled median dashed
 #
-# B, C and D share a cohort axis and are saved at matched heights, with
-# the cohort names drawn once on B, so they align when placed side by
-# side.
+# S8B, S8C and S8D share a cohort axis and are saved at matched heights,
+# with the cohort names drawn once on S8B, so they align side by side.
 #
-# Input:
-#   data_local/deconvolution/merged/merged_ALL.csv
+# Outputs, written to [--out_dir] (default results/supp_fig):
 #
-# Outputs (results/supp_fig):
-#   SuppFig8A.png  SuppFig8B.png  SuppFig8C.png  SuppFig8D.png
-#   SuppFig8A_by_cohort.tsv  SuppFig8A_window.tsv  SuppFig8B_composition.tsv
-#   SuppFig8C_subtype_freq.tsv  SuppFig8D_margins.tsv
+#   SuppFig8A.png to SuppFig8D.png   PNG at 300 dpi
+#   SuppFig8A_by_cohort.tsv          per compartment and cohort: n,
+#                                    percentiles
+#   SuppFig8A_window.tsv             per compartment: pooled median and the
+#                                    --limit_q quantile
+#   SuppFig8B_composition.tsv        median group fractions per cohort
+#   SuppFig8C_subtype_freq.tsv       subtype counts and fractions
+#   SuppFig8D_margins.tsv            margin per tumor
 #
-# Usage (from the repo root):
+# Usage, from the repository root (normally run through 99_run_SuppFigs.R):
+#
 #   Rscript scripts/supp_fig/11_suppfig8_cohorts.R \
 #     [--merged data_local/deconvolution/merged/merged_ALL.csv] \
 #     [--cohort_col dataset] [--limit_q 0.99] \
 #     [--platforms "TCGA_microarray:Microarray,SCHILDKRAUT:RNA-seq,..."] \
 #     [--out_dir results/supp_fig]
 #
-# --platforms orders the cohorts by platform in every panel. Without it
-# cohorts are ordered by sample count. Seed 302 fixes the jitter in D.
+# Input: merged_ALL.csv, one row per tumor with a cohort column, the
+# compartment columns and subtype (margin is used if present, otherwise
+# computed from IMR, DIF, PRO and MES). --platforms orders the cohorts by
+# platform; without it they are ordered by size.
+#
+# Seed 302 fixes the jitter in S8D.
 # ============================================================
 
 suppressPackageStartupMessages({
@@ -101,14 +104,14 @@ base_theme <- function(base = 26) {
     theme(
       legend.position = "none",
       strip.background = element_blank(),
-      strip.text  = element_text(size = base * 1.05, colour = INK,
+      strip.text  = element_text(size = base * 1.05, color = INK,
                                  margin = margin(2, 4, 10, 4)),
       axis.title  = element_blank(),
-      axis.text   = element_text(size = base, colour = INK),
-      axis.line   = element_line(linewidth = 1, colour = "black"),
-      axis.ticks  = element_line(linewidth = 1, colour = "black"),
+      axis.text   = element_text(size = base, color = INK),
+      axis.line   = element_line(linewidth = 1, color = "black"),
+      axis.ticks  = element_line(linewidth = 1, color = "black"),
       axis.ticks.length = unit(3, "pt"),
-      panel.border = element_rect(fill = NA, colour = "black", linewidth = 1),
+      panel.border = element_rect(fill = NA, color = "black", linewidth = 1),
       panel.spacing = unit(2.0, "lines"),
       plot.title  = element_blank(),
       plot.margin = margin(12, 20, 12, 16)
@@ -118,6 +121,9 @@ base_theme <- function(base = 26) {
 # ------------------------------------------------------------
 # Load and reshape
 # ------------------------------------------------------------
+# The subtype call is read through harmonize_subtype() (plot_helpers.R),
+# so long consensusOV names (Immunoreactive, ...) and short codes (IMR,
+# ...) both match subtype_levels.
 m <- as.data.frame(fread(merged_in))
 if (!(cohort_col %in% names(m)))
   stop("No '", cohort_col, "' column. Have: ", paste(names(m), collapse = ", "))
@@ -165,12 +171,12 @@ n_by_cohort$cohort <- factor(n_by_cohort$cohort, levels = rev(ord))
 # A: proportion per compartment per cohort
 # ------------------------------------------------------------
 rng <- comp %>% group_by(ct, cohort) %>%
-  summarise(n = n(), p05 = quantile(proportion, 0.05),
+  summarize(n = n(), p05 = quantile(proportion, 0.05),
             med = median(proportion), p95 = quantile(proportion, 0.95),
             .groups = "drop")
 
 pooled <- comp %>% group_by(ct) %>%
-  summarise(pooled_med = median(proportion),
+  summarize(pooled_med = median(proportion),
             window = quantile(proportion, limit_q), .groups = "drop")
 
 cat("\n=== COMPOSITION BY COHORT ===\n")
@@ -187,7 +193,7 @@ save_tsv(pooled, "SuppFig8A_window",    out_dir)
 
 fill_of <- function(x) {
   v <- celltype_colors[[as.character(x)]]
-  if (is.null(v) || is.na(v)) "grey60" else v
+  if (is.null(v) || is.na(v)) "gray60" else v
 }
 rng$fill <- vapply(as.character(rng$ct), fill_of, character(1))
 
@@ -222,10 +228,10 @@ one_comp <- function(cc, show_y) {
 
   ggplot(d, aes(med, cohort)) +
     geom_vline(data = pl, aes(xintercept = pooled_med),
-               linetype = "dashed", colour = "grey55", linewidth = 1.2) +
+               linetype = "dashed", color = "gray55", linewidth = 1.2) +
     geom_segment(aes(x = p05, xend = p95, y = cohort, yend = cohort),
-                 colour = INK, linewidth = 1.0) +
-    geom_point(aes(fill = fill, size = n), shape = 21, colour = "black",
+                 color = INK, linewidth = 1.0) +
+    geom_point(aes(fill = fill, size = n), shape = 21, color = "black",
                stroke = 0.8) +
     scale_fill_identity() +
     # point size tracks cohort n, as in Fig. 3C and 5C; the range is set
@@ -236,14 +242,14 @@ one_comp <- function(cc, show_y) {
                        limits = c(0, max(c(hi, brks)) * 1.04),
                        expand = c(0, 0)) +
     base_theme() +
-    theme(axis.text.y = if (show_y) element_text(size = 26, colour = INK)
+    theme(axis.text.y = if (show_y) element_text(size = 26, color = INK)
                         else element_blank(),
           axis.ticks.y = if (show_y) element_line(linewidth = 1,
-                                                  colour = "black")
+                                                  color = "black")
                          else element_blank()) +
     labs(title = as.character(cc), x = NULL, y = NULL) +
     theme(plot.title = element_text(size = 30, hjust = 0.5, face = "plain",
-                                    colour = INK,
+                                    color = INK,
                                     margin = margin(0, 0, 8, 0)))
 }
 
@@ -257,13 +263,13 @@ pA <- wrap_plots(
 # ------------------------------------------------------------
 comp3 <- comp %>%
   mutate(grp = unname(COMPARTMENT_3[as.character(ct)])) %>%
-  # sum each tumor's cell types into its compartment first, then take the
-  # median across tumors; the median of the individual cell types
-  # understated immune content several-fold
+  # sum each tumor's cell types into its group first, then take the
+  # median across tumors (summing per-cell-type medians would not give
+  # the median group fraction)
   group_by(cohort, .tumor, grp) %>%
-  summarise(p = sum(proportion), .groups = "drop") %>%
+  summarize(p = sum(proportion), .groups = "drop") %>%
   group_by(cohort, grp) %>%
-  summarise(med = median(p), .groups = "drop") %>%
+  summarize(med = median(p), .groups = "drop") %>%
   group_by(cohort) %>% mutate(frac = med / sum(med)) %>% ungroup() %>%
   mutate(grp = factor(grp, levels = c("Epithelial", "Stromal", "Immune")))
 
@@ -278,15 +284,15 @@ save_tsv(comp3, "SuppFig8B_composition", out_dir)
 bcd_theme <- function(show_y) {
   # cohort names inherit the base size, so they match the x-axis numbers
   base_theme(base = 24) +
-    theme(axis.text.y = if (show_y) element_text(size = 24, colour = INK)
+    theme(axis.text.y = if (show_y) element_text(size = 24, color = INK)
                         else element_blank(),
           axis.ticks.y = if (show_y) element_line(linewidth = 1,
-                                                  colour = "black")
+                                                  color = "black")
                          else element_blank())
 }
 
 pB <- ggplot(comp3, aes(frac, cohort, fill = grp)) +
-  geom_col(width = 0.78, colour = INK, linewidth = 0.5) +
+  geom_col(width = 0.78, color = INK, linewidth = 0.5) +
   scale_fill_manual(values = COMPARTMENT_COLS, name = NULL) +
   scale_x_continuous(limits = c(0, 1), expand = c(0, 0),
                      breaks = c(0, .5, 1),
@@ -294,7 +300,7 @@ pB <- ggplot(comp3, aes(frac, cohort, fill = grp)) +
   coord_cartesian(expand = FALSE) +
   bcd_theme(show_y = TRUE) +
   theme(legend.position = "top",
-        legend.text = element_text(size = 18, colour = INK),
+        legend.text = element_text(size = 18, color = INK),
         legend.key = element_blank()) +
   labs(x = NULL, y = NULL)
 
@@ -306,7 +312,7 @@ if ("subtype" %in% names(m)) {
   sub_f <- m %>%
     transmute(cohort = factor(display_cohort(.data[[cohort_col]]),
                               levels = rev(ord)),
-              subtype = as.character(subtype)) %>%
+              subtype = harmonize_subtype(as.character(subtype))) %>%
     filter(!is.na(subtype), subtype != "") %>%
     count(cohort, subtype, name = "n") %>%
     group_by(cohort) %>% mutate(frac = n / sum(n)) %>% ungroup() %>%
@@ -319,7 +325,7 @@ if ("subtype" %in% names(m)) {
   save_tsv(sub_f, "SuppFig8C_subtype_freq", out_dir)
 
   pC <- ggplot(sub_f, aes(frac, cohort, fill = subtype)) +
-    geom_col(width = 0.78, colour = INK, linewidth = 0.5) +
+    geom_col(width = 0.78, color = INK, linewidth = 0.5) +
     scale_fill_subtype() +
     scale_x_continuous(limits = c(0, 1), expand = c(0, 0),
                        breaks = c(0, .5, 1),
@@ -327,7 +333,7 @@ if ("subtype" %in% names(m)) {
     coord_cartesian(expand = FALSE) +
     bcd_theme(show_y = FALSE) +
     theme(legend.position = "top", legend.title = element_blank(),
-          legend.text = element_text(size = 18, colour = INK),
+          legend.text = element_text(size = 18, color = INK),
           legend.key = element_blank()) +
     labs(x = NULL, y = NULL)
 }
@@ -340,7 +346,7 @@ prob_cols <- intersect(c("IMR", "DIF", "PRO", "MES"), names(m))
 marg <- NULL
 if ("margin" %in% names(m)) {
   marg <- m %>% transmute(cohort = display_cohort(.data[[cohort_col]]),
-                          subtype = as.character(subtype),
+                          subtype = harmonize_subtype(as.character(subtype)),
                           margin = suppressWarnings(as.numeric(margin)))
 } else if (length(prob_cols) == 4) {
   # margin is the top probability minus the second, computed here when the
@@ -348,7 +354,7 @@ if ("margin" %in% names(m)) {
   pm <- as.matrix(m[, prob_cols])
   srt <- t(apply(pm, 1, sort, decreasing = TRUE))
   marg <- data.frame(cohort = display_cohort(m[[cohort_col]]),
-                     subtype = as.character(m$subtype),
+                     subtype = harmonize_subtype(as.character(m$subtype)),
                      margin = srt[, 1] - srt[, 2])
 }
 
@@ -357,7 +363,7 @@ if (!is.null(marg)) {
     mutate(cohort = factor(cohort, levels = rev(ord)),
            subtype = factor(subtype, levels = subtype_levels))
   med_m <- marg %>% group_by(cohort) %>%
-    summarise(m = median(margin), n = n(), .groups = "drop")
+    summarize(m = median(margin), n = n(), .groups = "drop")
 
   cat("\n=== CALL MARGIN PER COHORT ===\n")
   print(as.data.frame(med_m %>% transmute(cohort, n, median = round(m, 3))),
@@ -368,13 +374,13 @@ if (!is.null(marg)) {
 
   pD <- ggplot(marg, aes(margin, cohort)) +
     geom_vline(xintercept = median(marg$margin), linetype = "dashed",
-               colour = "grey55", linewidth = 1.2) +
-    geom_point(aes(fill = subtype), shape = 21, colour = INK, stroke = 0.3,
+               color = "gray55", linewidth = 1.2) +
+    geom_point(aes(fill = subtype), shape = 21, color = INK, stroke = 0.3,
                size = 3.2, alpha = 0.55,
                position = position_jitter(height = 0.22, width = 0, seed = SEED)) +
     geom_crossbar(data = med_m, inherit.aes = FALSE,
                   aes(x = m, y = cohort, xmin = m, xmax = m),
-                  width = 0.62, linewidth = 1.3, colour = "#C1272D",
+                  width = 0.62, linewidth = 1.3, color = "#C1272D",
                   fatten = 0) +
     scale_fill_subtype() +
     scale_x_continuous(limits = c(0, 1), expand = c(0, 0),

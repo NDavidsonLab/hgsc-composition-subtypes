@@ -1,21 +1,42 @@
 #!/usr/bin/env Rscript
 # ============================================================
-# 99  Driver: supplementary figures S1 to S14
+# Driver: Supplementary Figures S1 to S14
 #
 # Runs the three preparation steps where their outputs are missing or
-# stale, then every plotting script, from the repository root. Each
-# figure is independent, so a failure is recorded and the run carries on;
-# the summary at the end lists what ran, what was skipped and why, and
-# what failed. The exit status is non-zero if anything failed.
+# older than their inputs, then every plotting script:
 #
-# What this does not build: the simulation designs, the deconvolution
-# merge, and the Fig. 4 and Fig. 5 outputs, which belong to their own
-# pipelines and drivers. Missing ones are named before anything runs.
+#   01_build_h5ad_GSE217517.py            GSE217517 h5ad and titration, for
+#                                         the S5A strip row (opt-in, hours)
+#   02_extract_sc_metadata.py             cell metadata, for S1
+#   03_deconvolution_recovery.R           InstaPrism recovery, for S4C, S4D
+#   04_suppfig1_reference.R               S1   the single-cell reference
+#   05_suppfig2_compartment_grid.R        S2   36 pairings, reconstituted tumors
+#   06_suppfig3_margins.R                 S3   call margin, two builds
+#   07_suppfig4_range.R                   S4   composition range and recovery
+#   08_suppfig5_titration.R               S5   nine titrations, saturation
+#   09_suppfig6_malignant_identity.R      S6   donor and site at fixed composition
+#   10_suppfig7_unconstrained_grid.R      S7   36 pairings, uniform and empirical
+#   11_suppfig8_cohorts.R                 S8   the primary cohorts
+#   12_suppfig9_primary_grid.R            S9   36 pairings, primary tumors
+#   13_suppfig10_ivich.R                  S10  the expanded reference
+#   14_suppfig11_pca_structure.R          S11  cohort and platform in the PCA
+#   15_suppfig12_axis_content.R           S12  loadings and Hallmark GSEA
+#   16_suppfig13_prediction_robustness.R  S13  prediction robustness
+#   17_suppfig14_survival_robustness.R    S14  survival robustness
 #
-# Usage (from the repo root, inside the analysis image):
+# Each figure is independent: a figure missing a required input is skipped
+# with the reason, a failure is recorded and the run carries on. The
+# summary at the end lists each step as ok, skipped or FAILED, and the exit
+# status is non-zero if anything failed. Outputs go to results/supp_fig.
+#
+# This does not build the simulation designs, the deconvolution merge, or
+# the Figure 4 and 5 outputs; missing ones are named before anything runs.
+#
+# Usage, from the repository root, inside the analysis image:
+#
 #   Rscript scripts/supp_fig/99_run_SuppFigs.R \
-#     [--only 1,4,5]          plot only these figures, and only the prep
-#                             steps they need
+#     [--only 1,4,5]          plot only these figures, and run only the
+#                             preparation steps they need
 #     [--force]               rerun 02 and 03 even if their outputs are
 #                             current
 #     [--build_gse217517]     build the GSE217517 h5ad, titration and
@@ -23,7 +44,7 @@
 #     [--gse217517_dir /refs/GSE217517]
 #     [--n_perm 200]          permutations for S13C
 #
-# See supp_fig_run.txt for inputs, outputs and timings.
+# See supp_fig_run.txt for what each figure reads.
 # ============================================================
 
 if (!dir.exists("scripts/supp_fig"))

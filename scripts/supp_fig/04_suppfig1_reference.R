@@ -1,39 +1,43 @@
 #!/usr/bin/env Rscript
 # ============================================================
-# 04  Supplementary Figure 1: the single-cell reference and its annotation
+# Supplementary Figure 1: the single-cell reference
 #
-# What the reconstituted tumours in Figure 1 are made of, and which
-# patients could be reconstituted at all.
+# What the reconstituted tumors in Figure 1 are made of, and which
+# patients have enough cells to be reconstituted.
 #
 # Panels:
-#   A  cells per compartment across the whole reference
-#   B  cells per patient, stacked by compartment
-#   C  counted composition per patient, sorted by epithelial fraction
-#   D  which patients clear the thresholds for the Figure 1 builds
 #
-# There is no embedding panel. The reference object carries no obsm, and
-# a UMAP over 337,765 cells coloured by nine labels would add a figure
-# without adding a fact.
+#   S1A  cells per compartment across the whole reference
+#   S1B  cells per patient, stacked by compartment
+#   S1C  counted composition per patient, sorted by epithelial fraction
+#   S1D  total against malignant cells per patient, with the thresholds for
+#        the Figure 1 builds; filled points pass
 #
-# Inputs:
-#   data_local/simulation/sc_cells.tsv        from 02_extract_sc_metadata.py
-#   results/simulation/subtypes_native.csv    to check panel D, optional
+# There is no embedding panel; the reference object carries no embedding.
 #
-# Outputs (results/supp_fig):
-#   SuppFig1A.png  SuppFig1B.png  SuppFig1C.png  SuppFig1D.png
-#   SuppFig1A_compartment_counts.tsv  SuppFig1BC_per_patient.tsv
-#   SuppFig1D_eligibility.tsv
+# Outputs, written to [--out_dir] (default results/supp_fig):
 #
-# Usage (from the repo root):
+#   SuppFig1A.png to SuppFig1D.png       PNG at 300 dpi
+#   SuppFig1A_compartment_counts.tsv     cells and fraction per compartment
+#   SuppFig1BC_per_patient.tsv           cells and fraction per patient and
+#                                        compartment
+#   SuppFig1D_eligibility.tsv            per patient: total and malignant
+#                                        cells, sites, passes
+#
+# Usage, from the repository root (normally run through 99_run_SuppFigs.R):
+#
 #   Rscript scripts/supp_fig/04_suppfig1_reference.R \
 #     [--cells data_local/simulation/sc_cells.tsv] \
 #     [--native results/simulation/subtypes_native.csv] \
 #     [--out_dir results/supp_fig] \
 #     [--min_patient_cells 500] [--min_patient_malignant 200]
 #
-# The two thresholds must match what simulate_designs.py was run with for
-# the native design. Panel D is checked against that design's donors, and
-# a mismatch is reported rather than drawn silently.
+# Inputs:
+#   sc_cells.tsv          from 02_extract_sc_metadata.py
+#   subtypes_native.csv   optional; the patients passing in S1D are checked
+#                         against that design's donors and a mismatch is
+#                         logged. The two thresholds must match what
+#                         simulate_designs.py used for the native design.
 # ============================================================
 
 suppressPackageStartupMessages({
@@ -55,7 +59,7 @@ min_mal   <- as.integer(opt("min_patient_malignant", 200))
 
 need_file(cells_f, "scripts/supp_fig/02_extract_sc_metadata.py")
 
-# stacking order: the compartments that carry the argument first
+# stacking order: epithelial cell, fibroblast and monocyte first
 CT_ORDER <- c("Epithelial cell", "Fibroblast", "Monocyte", "T cell",
               "Endothelial cell", "Plasma cell", "B cell",
               "Dendritic cell", "Mast cell")
@@ -65,17 +69,17 @@ base_theme <- function(base = 22) {
     theme(
       legend.position = "none",
       strip.background = element_blank(),
-      strip.text  = element_text(size = base * 1.05, colour = INK,
+      strip.text  = element_text(size = base * 1.05, color = INK,
                                  margin = margin(2, 4, 8, 4)),
-      axis.text   = element_text(size = base * 0.95, colour = INK),
+      axis.text   = element_text(size = base * 0.95, color = INK),
       axis.title  = element_blank(),
-      axis.line   = element_line(linewidth = 0.6, colour = INK),
-      axis.ticks  = element_line(linewidth = 0.6, colour = INK),
+      axis.line   = element_line(linewidth = 0.6, color = INK),
+      axis.ticks  = element_line(linewidth = 0.6, color = INK),
       axis.ticks.length = unit(2.5, "pt"),
-      panel.border = element_rect(fill = NA, colour = INK, linewidth = 0.6),
+      panel.border = element_rect(fill = NA, color = INK, linewidth = 0.6),
       panel.spacing = unit(1.8, "lines"),
       plot.title  = element_text(size = base * 1.1, hjust = 0.5,
-                                 face = "plain", colour = INK),
+                                 face = "plain", color = INK),
       plot.margin = margin(10, 14, 10, 12)
     )
 }
@@ -116,13 +120,13 @@ print(as.data.frame(ct_n %>% transmute(compartment = ct, n,
 save_tsv(ct_n, "SuppFig1A_compartment_counts", out_dir)
 
 pA <- ggplot(ct_n, aes(reorder(ct, n), n, fill = ct)) +
-  geom_col(width = 0.8, colour = INK, linewidth = 0.4) +
+  geom_col(width = 0.8, color = INK, linewidth = 0.4) +
   scale_fill_manual(values = celltype_colors, guide = "none") +
   scale_y_continuous(labels = label_number(scale_cut = cut_short_scale()),
                      expand = expansion(mult = c(0, 0.08))) +
   coord_flip() +
   base_theme() +
-  theme(axis.text.y = element_text(size = 24, colour = INK)) +
+  theme(axis.text.y = element_text(size = 24, color = INK)) +
   labs(title = "Cells per compartment")
 
 # ------------------------------------------------------------
@@ -142,14 +146,14 @@ save_tsv(per_pat, "SuppFig1BC_per_patient", out_dir)
 
 pat_theme <- theme(axis.text.x = element_text(angle = 90, vjust = 0.5,
                                               hjust = 1, size = 18,
-                                              colour = INK),
-                   axis.text.y = element_text(size = 22, colour = INK),
+                                              color = INK),
+                   axis.text.y = element_text(size = 22, color = INK),
                    legend.position = "right", legend.title = element_blank(),
-                   legend.text = element_text(size = 20, colour = INK),
+                   legend.text = element_text(size = 20, color = INK),
                    legend.key = element_blank())
 
 pB <- ggplot(per_pat, aes(patient, n, fill = ct)) +
-  geom_col(width = 0.85, colour = INK, linewidth = 0.25) +
+  geom_col(width = 0.85, color = INK, linewidth = 0.25) +
   scale_fill_manual(values = celltype_colors, name = NULL) +
   scale_y_continuous(labels = label_number(scale_cut = cut_short_scale()),
                      expand = expansion(mult = c(0, 0.05))) +
@@ -158,7 +162,7 @@ pB <- ggplot(per_pat, aes(patient, n, fill = ct)) +
   labs(title = "Cells per patient")
 
 pC <- ggplot(per_pat, aes(patient, frac, fill = ct)) +
-  geom_col(width = 0.85, colour = INK, linewidth = 0.25) +
+  geom_col(width = 0.85, color = INK, linewidth = 0.25) +
   scale_fill_manual(values = celltype_colors, name = NULL) +
   scale_y_continuous(limits = c(0, 1), expand = c(0, 0),
                      breaks = c(0, .5, 1),
@@ -171,7 +175,7 @@ pC <- ggplot(per_pat, aes(patient, frac, fill = ct)) +
 # D: which patients enter the Figure 1 builds
 # ------------------------------------------------------------
 elig <- cl %>% group_by(patient) %>%
-  summarise(total = n(),
+  summarize(total = n(),
             malignant = sum(ct == "Epithelial cell"),
             sites = n_distinct(site), .groups = "drop") %>%
   mutate(passes = total >= min_cells & malignant >= min_mal)
@@ -211,11 +215,11 @@ if (file.exists(native_f)) {
 
 pD <- ggplot(elig, aes(total, malignant, fill = passes)) +
   geom_vline(xintercept = min_cells, linetype = "dashed",
-             colour = "grey60", linewidth = 0.8) +
+             color = "gray60", linewidth = 0.8) +
   geom_hline(yintercept = min_mal, linetype = "dashed",
-             colour = "grey60", linewidth = 0.8) +
-  geom_point(shape = 21, colour = INK, stroke = 0.7, size = 8, alpha = 0.9) +
-  scale_fill_manual(values = c("TRUE" = "grey35", "FALSE" = "white"),
+             color = "gray60", linewidth = 0.8) +
+  geom_point(shape = 21, color = INK, stroke = 0.7, size = 8, alpha = 0.9) +
+  scale_fill_manual(values = c("TRUE" = "gray35", "FALSE" = "white"),
                     guide = "none") +
   scale_x_log10(labels = label_number(scale_cut = cut_short_scale())) +
   scale_y_log10(labels = label_number(scale_cut = cut_short_scale())) +

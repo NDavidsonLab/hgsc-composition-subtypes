@@ -1,59 +1,50 @@
 # regenerable outputs
-results/
-**/results/
+**/results/*
 **/2_outputs/
+results_submitted/
 
 # snakemake state, all three pipelines (reference, deconvolution, simulation)
 **/.snakemake/
 
 # inputs and intermediates, tracked by the table in docs/DATA.md rather than by git
-data_local/
+data_local/*
+
+# data_local and results are not tracked. Their READMEs are, because
+# they say what belongs in each directory and are what makes the
+# directories exist on a fresh clone. Everything else in them stays
+# ignored, including the 30 GB matrix.
+!results/README.md
+!data_local/deconvolution/
+!data_local/GSE180661/
+data_local/deconvolution/*
+data_local/GSE180661/*
+!data_local/deconvolution/README.md
+!data_local/GSE180661/README.md
 
 # vendored external code, cloned rather than committed
 simulation/buddi/
+docs/archive/buddi/
+
+# basilisk builds its Python environment here when the image's copy
+# is not usable; see docker/README.md
+.basilisk/
 
 # working artifacts
+logs/
 *.log
 screen_log.txt
 Rplots.pdf
 .Rhistory
 .RData
+.RDataTmp*
+**/.RDataTmp*
 .Rproj.user/
 __pycache__/
 *.pyc
 .ipynb_checkpoints/
 tmp_*/
-
 .DS_Store
 .dockerhome/
 
 # installed R library, machine-specific
 .Rlib/
-
-# R temp files
-.RDataTmp*
-**/.RDataTmp*
-
-# vendored external code, cloned rather than committed
-docs/archive/buddi/docs/archive/
-
-# data_local and results are not tracked. Their READMEs are, because
-# they say what belongs in each directory and are what makes the
-# directories exist on a fresh clone. Everything else in them stays
-# ignored, including the 30 GB matrix.
-!data_local/deconvolution/README.md
-!data_local/GSE180661/README.md
-!results/README.md
-
-# data_local and results are not tracked. Their READMEs are, because
-# they say what belongs in each directory and are what makes the
-# directories exist on a fresh clone. Everything else in them stays
-# ignored, including the 30 GB matrix.
-!data_local/deconvolution/README.md
-!data_local/GSE180661/README.md
-!results/README.md
-
-# basilisk builds its Python environment here when the image's copy
-# is not usable; see docker/README.md
-.basilisk/
-logs/

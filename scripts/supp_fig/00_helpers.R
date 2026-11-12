@@ -1,13 +1,16 @@
 # ============================================================
-# 00  Shared helpers for the supplementary figure scripts
+# Supplementary figures: shared helpers
 #
-# Sourced by every plotting script in scripts/supp_fig; not run on its
-# own. Holds what all of them repeat: where inputs live, how compartment
-# names become the paper's names, how a subtype table is read, and how a
-# panel is saved.
+# Sourced by every R script in scripts/supp_fig; not run on its own. Holds
+# what the scripts share: where inputs live, how compartment names become
+# the paper's names, how a subtype table is read, how a panel is saved, and
+# the compartment-by-subtype grid used in Figs. S2, S7, S9 and S10.
+#
+# Also sources scripts/plot_helpers.R (beside this file or one level up)
+# for the subtype and compartment palettes.
 #
 # All paths are relative to the repository root, which is where the
-# scripts are run from.
+# scripts are run from. SEED = 302 is used wherever anything is random.
 # ============================================================
 
 suppressPackageStartupMessages({
@@ -30,7 +33,7 @@ if (!length(.hit))
 source(.hit[1])
 
 SEED <- 302
-INK  <- "grey20"
+INK  <- "gray20"
 
 PATHS <- list(
   sim_data    = "data_local/simulation",
@@ -93,7 +96,7 @@ BULK_COL <- c(
 )
 
 # plot_helpers.R keys its palette on "Malignant cell"; the paper calls the
-# same compartment "Epithelial cell". Copy the colour across rather than
+# same compartment "Epithelial cell". Copy the color across rather than
 # editing the shared helper, which the main figures also use.
 if (exists("celltype_colors") && !is.null(celltype_colors) &&
     "Malignant cell" %in% names(celltype_colors))
@@ -155,7 +158,7 @@ save_tsv <- function(x, name, out_dir) {
 #
 # One plot per panel, assembled with patchwork: facet_grid cannot give
 # each panel its own x range and its own emphasis at once. Panels whose
-# R2 clears the threshold are drawn in a darker compartment colour with a
+# R2 clears the threshold are drawn in a darker compartment color with a
 # black outline, fit line and bold label; the rest are faded.
 #
 # long:  one row per observation, with columns ct, subtype, proportion, prob
@@ -179,7 +182,7 @@ GRID_ORDER <- c("Epithelial cell", "Fibroblast", "Endothelial cell",
 
 grid_stats <- function(long, r2_thresh, label = NULL) {
   st <- long %>% group_by(ct, subtype) %>%
-    summarise(n = n(),
+    summarize(n = n(),
               r2 = .fit1(proportion, prob)[["r2"]],
               slope = .fit1(proportion, prob)[["slope"]],
               rho = suppressWarnings(cor(proportion, prob, method = "spearman")),
@@ -204,7 +207,7 @@ grid_stats <- function(long, r2_thresh, label = NULL) {
   rgb(v[1], v[2], v[3], maxColorValue = 255)
 }
 
-# Two labelled ticks per panel, the midpoint and the top. Zero is dropped:
+# Two labeled ticks per panel, the midpoint and the top. Zero is dropped:
 # with nine columns the 0.00 labels collide with the panel to their left,
 # and the panel border already marks the origin.
 .two_ticks <- function(xmax_raw) {
@@ -223,36 +226,36 @@ grid_panel <- function(long, stats, cc, st, show_y, colors, dense) {
 
   is_pop <- isTRUE(srow$pass[1])
   if (dense) {
-    outline <- if (is_pop) "black" else "grey60"
+    outline <- if (is_pop) "black" else "gray60"
     line_col <- outline
     alpha_pt <- if (is_pop) 0.75 else 0.35
     pt_size  <- if (is_pop) 7.6 else 5.8
     line_w   <- 1.6
   } else {
-    # darker than grey60 so faded panels still read on the page, and a
+    # darker than gray60 so faded panels still read on the page, and a
     # heavier fit line, which at this size otherwise vanishes in the fill
-    outline <- if (is_pop) "black" else "grey45"
-    line_col <- if (is_pop) "black" else "grey20"
+    outline <- if (is_pop) "black" else "gray45"
+    line_col <- if (is_pop) "black" else "gray20"
     alpha_pt <- if (is_pop) 1.0 else 0.75
     pt_size  <- if (is_pop) 8.5 else 6.5
     line_w   <- 3.2
   }
   fill_col <- unname(colors[as.character(cc)])
-  if (is.null(fill_col) || is.na(fill_col)) fill_col <- "grey60"
+  if (is.null(fill_col) || is.na(fill_col)) fill_col <- "gray60"
   if (is_pop) fill_col <- .darken(fill_col)
 
   p <- ggplot(d, aes(proportion, prob)) +
-    geom_point(fill = fill_col, shape = 21, colour = outline,
+    geom_point(fill = fill_col, shape = 21, color = outline,
                stroke = 0.7, alpha = alpha_pt, size = pt_size)
   if (nrow(d) >= 3 && isTRUE(stats::sd(d$proportion) > 0))
     p <- p + geom_smooth(method = "lm", formula = y ~ x, se = FALSE,
-                         colour = line_col, linetype = "dashed",
+                         color = line_col, linetype = "dashed",
                          linewidth = line_w)
   p +
     geom_label(inherit.aes = FALSE, x = Inf, y = Inf,
                label = if (nrow(srow)) srow$lab[1] else "",
                hjust = 1.05, vjust = 1.15, size = 10.5,
-               colour = if (is_pop) INK else "grey40",
+               color = if (is_pop) INK else "gray40",
                fill = "white", alpha = 0.85, label.size = 0,
                fontface = if (is_pop) "bold" else "plain") +
     coord_cartesian(xlim = c(0, xmax), ylim = c(0, 1), expand = FALSE) +
@@ -263,14 +266,14 @@ grid_panel <- function(long, stats, cc, st, show_y, colors, dense) {
     theme_scatter_facets(base_size = 20) +
     # compartment titles are added by hand on the assembled figure
     labs(x = NULL, y = NULL) +
-    theme(panel.border = element_rect(fill = NA, colour = "black", linewidth = 1),
-          axis.line = element_line(linewidth = 1, colour = "black"),
-          axis.ticks = element_line(linewidth = 1.2, colour = "black"),
-          axis.text.y = if (show_y) element_text(size = 31, colour = INK)
+    theme(panel.border = element_rect(fill = NA, color = "black", linewidth = 1),
+          axis.line = element_line(linewidth = 1, color = "black"),
+          axis.ticks = element_line(linewidth = 1.2, color = "black"),
+          axis.text.y = if (show_y) element_text(size = 31, color = INK)
                         else element_blank(),
-          axis.ticks.y = if (show_y) element_line(linewidth = 1.2, colour = "black")
+          axis.ticks.y = if (show_y) element_line(linewidth = 1.2, color = "black")
                          else element_blank(),
-          axis.text.x = element_text(size = 31, colour = INK),
+          axis.text.x = element_text(size = 31, color = INK),
           # spacing comes from the per-plot margin, since patchwork lays
           # these out as separate plots rather than facets
           plot.margin = margin(16, 34, 16, 26))
