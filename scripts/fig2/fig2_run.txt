@@ -1,0 +1,93 @@
+# Figure 2: how to run
+
+From the repository root:
+
+    Rscript scripts/fig2/99_run_Fig2.R results/Fig2_designs
+
+Arguments, in order:
+
+    out_dir          directory for the panels and tables, created if absent
+    sim_results      optional; defaults to results/simulation
+    primary_merged   optional; the merged primary-tumor proportions, which
+                     set the shaded range in B and the x range of C;
+                     defaults to
+                     data_local/deconvolution/merged/merged_ALL.csv
+
+## What it needs first
+
+The simulation pipeline, which builds the seven designs Figure 2 reads:
+
+    subtypes_titration_all.csv      panels B and C
+    subtypes_specificity_q25.csv    panel D, 25th percentile fraction
+    subtypes_specificity_q50.csv    panel D, median fraction
+    subtypes_specificity_q75.csv    panel D, 75th percentile fraction
+    subtypes_site.csv               panel E
+    subtypes_baseline.csv           panel F (uniform composition)
+    subtypes_empirical.csv          panel G (empirical composition)
+
+and the primary-tumor proportions from the deconvolution pipeline.
+
+Each subtype table is self-contained, carrying the composition every
+mixture was built at and what was varied to build it. The driver checks
+for all of them and prints how to build any that are absent.
+
+## The panels
+
+    Fig2A   the design table, drawn by hand
+    Fig2B   fibroblast, monocyte and epithelial cell each titrated from 0
+            to 1, with the range primary tumors occupy shaded
+    Fig2C   the same curves restricted to that range
+    Fig2D   epithelial donor varied at fixed composition, at three
+            epithelial fractions
+    Fig2E   anatomical site varied at fixed composition and patient, for
+            eight of the 23 patients with two or more sites
+    Fig2F   all nine compartments varied, compositions drawn uniformly
+    Fig2G   all nine compartments varied, compositions drawn from primary
+            tumors
+
+Experimental control decreases through the figure, as the table in panel
+A lays out: B and C hold everything but one compartment, D and E hold
+composition and vary the epithelial cells, F and G hold nothing.
+
+B and C come out of one script as a stacked image so their axes cannot
+drift apart; they are split when the figure is assembled.
+
+## What it writes
+
+PNG only, at 300 dpi.
+
+    Fig2BC.png, Fig2D.png, Fig2E.png, Fig2F.png, Fig2G.png
+
+and the numbers behind them:
+
+    Fig2BC_values.tsv         mean probability and interquartile range per
+                              compartment, step and subtype
+    Fig2BC_crossovers.tsv     where the top subtype changes, against the
+                              observed maximum in primary tumors
+    Fig2D_values.tsv          mean probability and 95% CI per fraction,
+                              donor and subtype
+    Fig2D_stable_donors.tsv   the donors shaded in panel D
+    Fig2_design_spans.tsv     probability span per design and subtype
+    Fig2E_values.tsv          mean probability and interquartile range per
+                              patient, site and subtype
+    Fig2E_calls.tsv           call and margin per patient and site
+    Fig2E_summary.tsv         per patient: sites, whether they agree, and
+                              the smallest margin
+    Fig2F_stats.tsv           every compartment and subtype regression,
+                              uniform scheme
+    Fig2G_stats.tsv           the same, empirical scheme
+
+The console log prints the crossover positions, the stable donors, the
+number of patients whose call is the same at every site, and the
+epithelial R2 values in F and G, as reported in the Results text.
+
+## Related supplementary figures
+
+    plot_SuppFig5_titration_all.R       all nine compartments, three
+                                        anchors and a second reference
+    plot_SuppFig6_malignant_identity.R  pool depth, all 23 patients with
+                                        two or more sites, call margins
+    plot_SuppFig7_unconstrained_grid.R  all nine compartments under both
+                                        sampling schemes
+
+Each takes the same subtype tables and is run separately.

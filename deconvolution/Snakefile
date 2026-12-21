@@ -1,0 +1,367 @@
+# ============================================================
+# HGSC deconvolution: ten primary cohorts to one table
+#
+# Everything the figures need from this pipeline is merged_ALL.csv: one
+# row per tumor per compartment, carrying the inferred proportion, the
+# consensusOV call and the four subtype probabilities. 2,161 tumors
+# across ten cohorts.
+#
+# Five stages:
+#
+#   1. build a deconvolution reference and a gene harmonization list
+#      from the GSE180661 chunks that reference/ produced
+#   2. fetch each cohort and put it on a common gene set
+#   3. call subtypes with consensusOV
+#   4. infer proportions with InstaPrism
+#   5. join the two, per cohort, then stack
+#
+# The single-cell atlas is not fetched here. reference/ downloads and
+# splits GSE180661 once for both pipelines; run it first.
+#
+# Figures are not drawn here either. The plotting rules that used to sit
+# at the end of this file are in scripts/fig3 and scripts/supp_fig, so
+# a figure can be redrawn without re-running deconvolution.
+#
+# Usage, from deconvolution/:
+#   snakemake -j 4                 everything, ending at merged_ALL.csv
+#   snakemake -j 4 reference       the deconvolution reference only
+#   snakemake -j 4 data_prep       cohorts fetched and harmonized only
+#   snakemake -n -j 1              show what would run
+# ============================================================
+
+configfile: "config.yml"
+
+# ------------------------------------------------------------
+# Paths, all from config.yml
+# ------------------------------------------------------------
+data_path       = config["data_path"]
+local_data_path = config["local_data_path"]
+
+# chunks come from reference/, which both pipelines share
+sc_dir      = config["datasets"]["GSE180661"]["chunks_dir"]
+split_part1 = f"{sc_dir}/part_1"
+sc_meta     = config["datasets"]["GSE180661"]["meta_file"]
+
+out_dir_inputs    = f"{local_data_path}/deconvolution_input"
+out_dir_outputs   = f"{local_data_path}/deconvolution_output"
+out_dir_merged    = f"{local_data_path}/merged"
+consensus_outdir  = f"{local_data_path}/consensusov_output"
+curatedod_rds_dir = f"{data_path}/0_data/sce_objects"
+
+sc_ref_rds       = f"{out_dir_inputs}/single_cell_GSE180661.rds"
+master_gene_list = f"{local_data_path}/master_gene_list.tsv"
+schildkraut_manifest = f"{local_data_path}/schildkraut_samples_final.tsv"
+merged_all       = f"{out_dir_merged}/merged_ALL.csv"
+
+# ------------------------------------------------------------
+# Which cohorts, and which route each takes
+# ------------------------------------------------------------
+DATASETS = config.get("datasets", {})
+
+# Modes that produce expression_{name}.tsv rather than bulk_data_{name}.tsv.
+# Declared once so the selectors and the input resolver stay in sync.
+EXPRESSION_MODES = [
+    "rna_seq",
+    "geo_raw_tar",
+    "geo_series_matrix",
+    "local_rnaseq_summarizedexperiment_multi",
+]
+MICROARRAY_MODES = ["curatedOD_microarray_local"]
+
+import os
+import re
+
+# Controlled-access cohorts are dropped if their files are not present,
+# rather than failing the run. Schildkraut comes through dbGaP under
+# phs002262.v3.p1; without it the pipeline produces the nine public
+# cohorts and says so, which is what someone cloning this repository
+# will get.
+def _available(name, entry):
+    keys = entry.get("rds_keys")
+    if not keys:
+        return True
+    paths = config.get("nonpublic_paths", {})
+    missing = [k for k in keys
+               if k not in paths or not os.path.exists(paths[k])]
+    if missing:
+        print(f"[SKIP] {name}: controlled-access files not found "
+              f"({', '.join(missing)}). See README.")
+        return False
+    return True
+
+BULKISH = [
+    k for k, v in DATASETS.items()
+    if v.get("mode") in MICROARRAY_MODES + EXPRESSION_MODES and _available(k, v)
+]
+MICROARRAY_LOCAL = [k for k in BULKISH
+                    if DATASETS[k].get("mode") in MICROARRAY_MODES]
+RNASEQ = [k for k in BULKISH
+          if DATASETS[k].get("mode") in EXPRESSION_MODES]
+
+print(f"[COHORTS] {len(BULKISH)}: {', '.join(BULKISH)}")
+
+
+# ------------------------------------------------------------
+# Which prepared file each cohort produces, and which script makes it
+# ------------------------------------------------------------
+def _bulk_input(wc):
+    mode = DATASETS[wc.name].get("mode")
+    if mode in EXPRESSION_MODES:
+        return f"{out_dir_inputs}/expression_{wc.name}.tsv"
+    if mode in MICROARRAY_MODES:
+        return f"{out_dir_inputs}/bulk_data_{wc.name}.tsv"
+    raise ValueError(
+        f"Unsupported mode for {wc.name}: {mode}. "
+        f"Expected one of {MICROARRAY_MODES + EXPRESSION_MODES}.")
+
+
+def _names_re(names):
+    """Alternation for a wildcard constraint. Escaped, because several
+    cohort names contain dots that would otherwise match any character.
+    'a^' matches nothing, for when a list is empty."""
+    return "|".join(re.escape(n) for n in names) if names else "a^"
+
+
+def _prep_script_for(wc):
+    """Both loaders write expression_{name}.tsv, so one rule dispatches on
+    mode. Two rules for the same output pattern would need a ruleorder and
+    would let one claim datasets it cannot handle."""
+    if DATASETS[wc.name].get("mode") == "geo_series_matrix":
+        return "scripts/prepare_geo_series.R"
+    return "scripts/prepare_rnaseq.R"
+
+
+ruleorder: prepare_singlecell > prepare_rnaseq > prepare_curatedOD_microarray
+
+
+# ------------------------------------------------------------
+# Targets
+# ------------------------------------------------------------
+DATA_PREP_TARGETS = (
+    expand(f"{out_dir_inputs}/bulk_data_{{name}}.tsv", name=MICROARRAY_LOCAL)
+    + expand(f"{out_dir_inputs}/expression_{{name}}.tsv", name=RNASEQ)
+    + expand(f"{out_dir_inputs}/expression_meta_{{name}}.tsv", name=RNASEQ)
+)
+
+rule all:
+    input:
+        merged_all
+
+# The reference chain is its own target. Nothing downstream reads
+# sc_ref_rds directly; the cohort loaders only read master_gene_list.tsv,
+# which already exists on disk once this has run.
+rule reference:
+    input:
+        sc_ref_rds,
+        master_gene_list
+
+rule data_prep:
+    input:
+        DATA_PREP_TARGETS
+
+
+# ------------------------------------------------------------
+# 1. Deconvolution reference and gene harmonization list
+#
+# part_1 is a random draw across all 41 patients, not the first cells in
+# the file: reference/ shuffles with a seed before chunking, because GEO
+# deposits this atlas sample by sample.
+# ------------------------------------------------------------
+rule prepare_singlecell:
+    input:
+        config = "config.yml",
+        part1  = f"{split_part1}/matrix.mtx",
+        meta   = sc_meta
+    output:
+        rds = sc_ref_rds,
+        # the Ensembl-to-symbol map the Figure 4 projection needs
+        gene_map = f"{out_dir_inputs}/gene_map_GSE180661.tsv"
+    params:
+        outdir = out_dir_inputs
+    shell:
+        r"""
+        mkdir -p {params.outdir}
+        echo "[SC] Building the deconvolution reference from part_1"
+        Rscript scripts/prepare_singlecell.R config.yml GSE180661
+        """
+
+# The list every cohort is put on. Mitochondrial, ribosomal, MALAT1 and
+# NEAT1 genes are excluded here, so they are absent from every bulk
+# matrix downstream.
+rule make_master_gene_list:
+    input:
+        ancient("config.yml"),
+        reference = sc_ref_rds
+    output:
+        master = master_gene_list
+    params:
+        outdir = local_data_path
+    shell:
+        r"""
+        mkdir -p {params.outdir}
+        echo "[Master] Generating the master gene list"
+        Rscript scripts/make_master_gene_list.R config.yml
+        """
+
+
+# ------------------------------------------------------------
+# 2. Cohorts
+#
+# Three routes in, one gene set out. curatedOvarianData cohorts are
+# fetched as RDS; RNA-seq and GEO series matrices are loaded directly.
+# ------------------------------------------------------------
+rule fetch_curatedOD_rds:
+    input:
+        "config.yml"
+    output:
+        rds = f"{curatedod_rds_dir}/{{name}}.rds"
+    wildcard_constraints:
+        name = _names_re(MICROARRAY_LOCAL)
+    shell:
+        r"""
+        mkdir -p $(dirname {output.rds})
+        echo "[curatedOD] Fetching {wildcards.name}"
+        Rscript scripts/fetch_curatedOD_export.R {input} {wildcards.name} {output.rds}
+        """
+
+rule prepare_curatedOD_microarray:
+    input:
+        "config.yml",
+        rds = f"{curatedod_rds_dir}/{{name}}.rds",
+        master = ancient(master_gene_list)
+    output:
+        bulk = f"{out_dir_inputs}/bulk_data_{{name}}.tsv"
+    wildcard_constraints:
+        name = _names_re(MICROARRAY_LOCAL)
+    params:
+        outdir = out_dir_inputs
+    shell:
+        r"""
+        mkdir -p {params.outdir}
+        echo "[Microarray] {wildcards.name}"
+        Rscript scripts/prepare_curatedOD_microarray_local.R \
+          {input[0]} {wildcards.name} {input.rds}
+        """
+
+rule prepare_rnaseq:
+    input:
+        "config.yml",
+        # Neither loader reads the single-cell reference; they read
+        # master_gene_list.tsv. ancient() so an existing list is used
+        # whatever its timestamp, rather than rebuilding the reference
+        # chain for cohorts that never touch it.
+        master = ancient(master_gene_list)
+    output:
+        expr = f"{out_dir_inputs}/expression_{{name}}.tsv",
+        meta = f"{out_dir_inputs}/expression_meta_{{name}}.tsv"
+    # Without this the rule is silently dropped from the DAG. Its two
+    # output patterns overlap: with name = "meta_TCGA.RNASeqV2_eset",
+    # expression_{name}.tsv is expression_meta_TCGA.RNASeqV2_eset.tsv,
+    # which is the second output. Snakemake resolves that by removing
+    # the rule rather than raising, so the RNA-seq cohorts vanish from
+    # the workflow with no error.
+    wildcard_constraints:
+        name = _names_re(RNASEQ)
+    params:
+        outdir = out_dir_inputs,
+        script = _prep_script_for
+    shell:
+        r"""
+        mkdir -p {params.outdir}
+        echo "[Bulk prep] {wildcards.name} via {params.script}"
+        Rscript {params.script} config.yml {wildcards.name}
+        """
+
+
+# ------------------------------------------------------------
+# 3. Subtype calls
+# ------------------------------------------------------------
+rule run_consensusov:
+    input:
+        expr = _bulk_input
+    output:
+        subtypes = f"{consensus_outdir}/subtypes_{{name}}.tsv"
+    wildcard_constraints:
+        name = _names_re(BULKISH)
+    params:
+        outdir = consensus_outdir
+    shell:
+        r"""
+        mkdir -p {params.outdir}
+        echo "[consensusOV] {wildcards.name}"
+        Rscript scripts/run_consensusOV_local.R \
+          --dataset {wildcards.name} \
+          --in_tsv {input.expr} \
+          --out_tsv {output.subtypes} \
+          --id_type SYMBOL
+        """
+
+
+# ------------------------------------------------------------
+# 4. Proportions
+#
+# InstaPrism's built-in HGSC reference, restricted per run to the genes
+# shared with the cohort being deconvolved. The h5ad export was removed:
+# nothing reads it, and producing it pulls reticulate through pyenv into
+# a from-source CPython build.
+# ------------------------------------------------------------
+rule run_instaprism:
+    input:
+        bulk = _bulk_input
+    output:
+        meta   = f"{out_dir_outputs}/meta_insta_{{name}}.csv",
+        counts = f"{out_dir_outputs}/counts_insta_{{name}}.csv",
+        prop   = f"{out_dir_outputs}/prop_df_{{name}}.csv"
+    wildcard_constraints:
+        name = _names_re(BULKISH)
+    params:
+        outdir = out_dir_outputs
+    shell:
+        r"""
+        mkdir -p {params.outdir}
+        echo "[InstaPrism] {wildcards.name}"
+        Rscript scripts/instamake_inbuilt.R \
+          --bulkmatrix {input.bulk} \
+          --meta_insta {output.meta} \
+          --counts_insta {output.counts} \
+          --prop_df {output.prop}
+        """
+
+
+# ------------------------------------------------------------
+# 5. Join, then stack
+# ------------------------------------------------------------
+rule merge_consensus_instaprism:
+    input:
+        prop_df  = f"{out_dir_outputs}/prop_df_{{name}}.csv",
+        subtypes = f"{consensus_outdir}/subtypes_{{name}}.tsv"
+    output:
+        merged = f"{out_dir_merged}/merged_{{name}}.csv"
+    # merged_ALL.csv matches this pattern with name = "ALL", so without
+    # the constraint two rules claim the same file.
+    wildcard_constraints:
+        name = _names_re(BULKISH)
+    params:
+        outdir = out_dir_merged
+    shell:
+        r"""
+        set -euo pipefail
+        mkdir -p {params.outdir}
+        echo "[Merge] {wildcards.name}"
+        Rscript scripts/merge_consensus_instaprism.R \
+          {wildcards.name} {input.prop_df} {input.subtypes} {output.merged}
+        """
+
+# The one file the figures read.
+rule make_merged_all:
+    input:
+        merged   = expand(f"{out_dir_merged}/merged_{{name}}.csv", name=BULKISH),
+        manifest = schildkraut_manifest
+    output:
+        merged_all
+    shell:
+        r"""
+        Rscript scripts/stack_merged.R {output} {input.merged}
+        Rscript scripts/apply_schildkraut_manifest.R \
+          {output} {input.manifest}
+        """

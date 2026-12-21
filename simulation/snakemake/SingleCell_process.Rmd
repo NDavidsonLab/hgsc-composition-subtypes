@@ -1,0 +1,224 @@
+---
+title: "GSE180661: annotated single-cell object"
+author: "Written by Manoel Lixandrao, edited by Stephanie Tanis"
+output:
+  html_document:
+    self-contained: true
+params:
+  save: "x"
+  meta_data: "x"
+  parts_dir: "../../data_local/GSE180661"
+  n_parts: 5
+---
+
+Reads the GSE180661 chunks that `reference/` produced, keeps the cells
+the original authors kept, carries their annotations through, and writes
+an h5ad for the design builders.
+
+Two things about this step are worth stating, because both were done
+differently in earlier versions and both change what the designs can do.
+
+Cells are filtered by matching the published cell list, not by generic
+count and mitochondrial thresholds. The GEO metadata lists only the cells
+the original authors retained after their own QC, so matching against it
+*is* the quality filter. Layering PBMC-tutorial cutoffs on top of it
+removed 84% of droplets here, most of them malignant.
+
+And the anatomical and clinical fields are carried through, not just the
+cell type. `patient_id` is the patient, `sample` is the library, and
+`tumor_supersite` is where in the patient the sample came from. The donor
+and site designs cannot be built without them.
+
+# Libraries
+
+```{r libraries, warning=FALSE, message=FALSE}
+library(tidyverse)
+library(Seurat)
+library(Matrix)
+library(zellkonverter)
+```
+
+# Chunks
+
+`reference/` splits the matrix into 100,000-droplet chunks in a seeded
+random order, so each is a cross-section of all 41 patients rather than a
+handful. Only the first `n_parts` are read: five chunks is the 500,000
+droplets the paper draws on, and reading whatever happens to be present
+would change that silently.
+
+```{r load chunks}
+all_parts <- Sys.glob(file.path(params$parts_dir, "part_*"))
+if (length(all_parts) == 0)
+  stop("No part_* directories in ", params$parts_dir,
+       ". Run the reference workflow first: cd reference && snakemake -j 1")
+
+# numeric sort, so part_10 does not come before part_2
+part_num   <- as.integer(sub("^part_", "", basename(all_parts)))
+chunk_dirs <- all_parts[order(part_num)]
+
+if (length(chunk_dirs) < params$n_parts)
+  stop("Asked for ", params$n_parts, " chunks but only ",
+       length(chunk_dirs), " exist in ", params$parts_dir)
+
+chunk_dirs <- head(chunk_dirs, params$n_parts)
+message("[LOAD] reading ", length(chunk_dirs), " of ", length(all_parts),
+        " chunk(s) from ", params$parts_dir)
+
+# Read the triplets directly rather than through Read10X. Read10X infers
+# the CellRanger version from which files are present and assumes a v3
+# directory is gzipped, which these are not; reading them explicitly
+# removes that guess and works whatever the files are called.
+read_chunk <- function(d) {
+  mtx <- file.path(d, "matrix.mtx")
+  bc  <- file.path(d, "barcodes.tsv")
+  ft  <- file.path(d, "features.tsv")
+  for (f in c(mtx, bc, ft))
+    if (!file.exists(f)) stop("Missing ", f)
+
+  m <- Matrix::readMM(mtx)
+  rownames(m) <- readLines(ft)
+  colnames(m) <- readLines(bc)
+  as(m, "CsparseMatrix")
+}
+
+mats <- lapply(chunk_dirs, function(d) {
+  m <- read_chunk(d)
+  message("   ", basename(d), ": ", ncol(m), " droplets")
+  m
+})
+
+# Genes come from one split so they should be identical across chunks,
+# but a mismatch here would silently misalign counts, so it is checked
+# rather than assumed.
+stopifnot(all(vapply(mats,
+                     function(m) identical(rownames(m), rownames(mats[[1]])),
+                     logical(1))))
+
+counts <- if (length(mats) == 1) mats[[1]] else do.call(cbind, mats)
+rm(mats); invisible(gc())
+message("[LOAD] combined: ", ncol(counts), " droplets x ",
+        nrow(counts), " genes")
+
+single <- CreateSeuratObject(counts = counts, project = "HGSC",
+                             min.cells = 3, min.features = 200)
+rm(counts); invisible(gc())
+message("[SEURAT] after min.cells and min.features: ", ncol(single), " cells")
+```
+
+# Mitochondrial content
+
+Reported for information rather than used as a filter.
+
+The features here are Ensembl identifiers, so the usual `^MT-` symbol
+pattern matches nothing and percent.mt would come out as zero for every
+cell. The Ensembl identifiers for the 13 mitochondrial protein-coding
+genes are used instead, with a fallback to the symbol pattern in case the
+rownames turn out to be symbols after all.
+
+```{r mitochondrial}
+mt_ensembl <- c("ENSG00000198888","ENSG00000198763","ENSG00000198804",
+                "ENSG00000198712","ENSG00000228253","ENSG00000198899",
+                "ENSG00000198938","ENSG00000198840","ENSG00000212907",
+                "ENSG00000198886","ENSG00000198786","ENSG00000198695",
+                "ENSG00000198727")
+
+mt_present <- intersect(mt_ensembl, rownames(single))
+
+if (length(mt_present) > 0) {
+  message("[QC] percent.mt from ", length(mt_present), " Ensembl MT genes")
+  single[["percent.mt"]] <- PercentageFeatureSet(single, features = mt_present)
+} else {
+  message("[QC] no Ensembl MT genes found; using the ^MT- symbol pattern")
+  single[["percent.mt"]] <- PercentageFeatureSet(single, pattern = "^MT-")
+}
+
+message("[QC] percent.mt:")
+print(summary(single$percent.mt))
+```
+
+# Filtering to the published cells
+
+```{r filter}
+qc_ids <- readr::read_tsv(params$meta_data,
+                          col_select = "cell_id",
+                          show_col_types = FALSE)$cell_id
+
+keep <- rownames(single@meta.data) %in% qc_ids
+seurat_clean <- single[, keep]
+
+message("[CLEAN] ", ncol(single), " -> ", ncol(seurat_clean),
+        " cells retained by matching the published cell list (",
+        round(100 * mean(keep), 1), "%)")
+message("[CLEAN] percent.mt of retained cells:")
+print(summary(seurat_clean$percent.mt))
+message("[CLEAN] nFeature_RNA of retained cells:")
+print(summary(seurat_clean$nFeature_RNA))
+
+rm(single); invisible(gc())
+```
+
+```{r qc plots}
+VlnPlot(seurat_clean,
+        features = c("nFeature_RNA", "nCount_RNA", "percent.mt"), ncol = 3)
+```
+
+# Annotations
+
+One `match()` against the metadata, then every field of interest is
+carried across in that order. Matching once rather than joining avoids
+any chance of the metadata being reordered relative to the cells.
+
+```{r annotations}
+df_meta <- read_tsv(params$meta_data, show_col_types = FALSE)
+
+idx <- match(rownames(seurat_clean@meta.data), df_meta$cell_id)
+
+carry <- c("cell_type", "cell_type_super", "patient_id", "sample",
+           "tumor_supersite", "tumor_site", "tumor_subsite",
+           "therapy", "surgery")
+for (col in intersect(carry, names(df_meta))) {
+  seurat_clean@meta.data[[col]] <- df_meta[[col]][idx]
+}
+seurat_clean@meta.data[["labels"]] <- df_meta$cell_type[idx]
+
+message("[META] annotated ", sum(!is.na(idx)), " of ", length(idx),
+        " cells (", round(100 * mean(!is.na(idx)), 1), "%)")
+message("[META] cell types:")
+print(table(seurat_clean@meta.data[["labels"]], useNA = "ifany"))
+
+if ("patient_id" %in% names(seurat_clean@meta.data))
+  message("[META] patients: ",
+          length(unique(na.omit(seurat_clean@meta.data[["patient_id"]]))))
+
+if ("tumor_supersite" %in% names(seurat_clean@meta.data)) {
+  message("[META] supersites:")
+  print(table(seurat_clean@meta.data[["tumor_supersite"]], useNA = "ifany"))
+}
+```
+
+## Epithelial cells per patient
+
+The number that decides how many donors the specificity and site designs
+can draw on, since both fill the epithelial compartment from one patient.
+
+```{r per patient}
+if (all(c("patient_id", "labels") %in% names(seurat_clean@meta.data))) {
+  epi <- seurat_clean@meta.data[
+    seurat_clean@meta.data$labels %in% "Ovarian.cancer.cell", "patient_id"]
+  tab <- sort(table(epi), decreasing = TRUE)
+  message("[META] epithelial cells per patient, top 15:")
+  print(head(tab, 15))
+  for (thr in c(5000, 2000, 1500, 1000, 500, 200)) {
+    message("   patients with >= ", thr, ": ", sum(tab >= thr))
+  }
+}
+```
+
+# Export
+
+```{r export}
+sce <- as.SingleCellExperiment(seurat_clean, assay = "RNA")
+writeH5AD(sce, params$save)
+message("[SAVE] ", params$save, ": ", ncol(sce), " cells x ", nrow(sce),
+        " genes")
+```

@@ -1,0 +1,81 @@
+# Figure 4: how to run
+
+From the repository root:
+
+    Rscript scripts/fig4/99_run_Fig4.R \
+      data_local/deconvolution_input \
+      data_local/merged \
+      results/Fig4_PCA_expression \
+      5000 10
+
+Arguments, in order:
+
+    expr_dir        per-cohort expression matrices
+    merged_dir      the folder holding merged_ALL.csv
+    out_dir         where the PCA tables and the panels are written
+    top_mad_genes   feature genes (default 5000)
+    n_pcs           components computed (default 10)
+
+Run Figure 4 before Figure 5: 01_build_inputs.R in the Figure 5 directory
+reads the feature gene list written here, so the two figures use the same
+5,000 genes.
+
+## What it needs first
+
+The per-cohort expression matrices and merged_ALL.csv, from the
+deconvolution pipeline. For panels E and F, the simulation's pseudobulk
+matrices and design metadata for the titration and specificity_q50
+designs, and a gene map from Ensembl ids to symbols. The driver checks for
+all of them; set FIG4_SIM_DIR, FIG4_SPEC_DIR, FIG4_TITR_DIR or
+FIG4_GENE_MAP if they live elsewhere.
+
+## Running one step
+
+01_pca.R is the expensive step; everything after it reads its tables.
+Any later step can be rerun alone, for example:
+
+    Rscript scripts/fig4/03_fig4B_celltype_heatmap.R \
+      data_local/merged results/Fig4_PCA_expression 5
+
+## The panels
+
+    Fig4A   tumors on PC1 and PC2, colored by subtype, with subtype eta
+            squared on each axis
+    Fig4B   Spearman correlation of the first five PCs with each
+            compartment, and subtype eta squared
+    Fig4C   agreement between each cohort's own loadings and the global
+            loadings, PC1 to PC3
+    Fig4D   directions of fibroblast, monocyte and epithelial cell in the
+            PC1-PC2 and PC2-PC3 planes
+    Fig4E   titration mixtures projected onto PC1 and PC2, one panel per
+            compartment
+    Fig4F   donor-identity mixtures projected the same way
+
+## What each step writes
+
+    01  pca_scores.tsv, pca_loadings_with_genes.tsv,
+        pca_variance_explained.tsv, pca_feature_genes_common.tsv,
+        pca_loadings_top50pos_top50neg_perPC.tsv, pca_sign_pinning.tsv,
+        pca_sample_match_report.tsv, pca_dropped_duplicate_samples.tsv
+    02  Fig4A.png, Fig4A_subtype_eta2.tsv
+    03  Fig4B.png, Fig4B_rho.tsv, Fig4B_subtype_eta2.tsv
+    04  Fig4C.png, Fig4C_values.tsv
+    05  Fig4D_PC1_PC2.png, Fig4D_PC2_PC3.png, Fig4D_values.tsv
+    06  Fig4E.png, Fig4F.png, Fig4EF_spread.tsv, Fig4EF_projected.tsv
+
+All panels are PNG at 300 dpi.
+
+## Variance explained
+
+pca_variance_explained.tsv has two columns. var_explained is each PC's
+share of the variance captured by the ten components computed, which is
+what the axis labels show. var_explained_total is its share of the total
+variance in the z-scored matrix.
+
+## Related supplementary figures
+
+    Fig. S11   cohort and platform in PC space, and the within-cohort
+               comparison by component index
+    Fig. S12   gene loadings and Hallmark enrichment per component
+
+The driver prints the commands for both when it finishes.

@@ -1,0 +1,282 @@
+# ============================================================
+# Simulation pipeline: pseudobulk tumors of known composition
+#
+# Written by Manoel Lixandrao, edited by Stephanie Tanis.
+#
+# Builds HGSC tumors from annotated single cells in designs where the
+# proportion of each cell type is either counted from the cells that went
+# in or set by construction, then classifies each of them with
+# consensusOV. Because composition is known rather than inferred, these
+# are what establishes direction: what moves the subtype call when the
+# mixture changes and the cells do not, and the reverse.
+#
+# Three stages:
+#
+#   1. read the GSE180661 chunks that reference/ produced, apply the
+#      published per-cell annotations, and write an annotated object
+#   2. build pseudobulk profiles under each design
+#   3. classify every design with consensusOV
+#
+# The single-cell atlas is fetched and split by reference/, which both
+# pipelines share. Run that first.
+#
+# Outputs are read by scripts/fig1, scripts/fig2 and scripts/fig4, and by
+# several supplementary figures.
+#
+# Every design loads the whole annotated matrix, so they cannot run
+# concurrently on a machine that cannot hold several copies of it. The
+# mem_gb resource keeps that from happening: with the flag below, one
+# design runs at a time while the classification steps still parallelise.
+#
+# Usage:
+#   snakemake -j 4 --resources mem_gb=32     everything
+#   snakemake -j 4 --resources mem_gb=32 singlecell
+#   snakemake -j 4 --resources mem_gb=32 designs
+#   snakemake -j 1 ../../results/simulation/subtypes_native.csv
+# ============================================================
+
+configfile: "config.yml"
+
+# Code lives here; data and results do not. The same rule the
+# deconvolution pipeline follows, so both write to one place.
+DATA_DIR    = config["data_dir"]      # intermediates, gitignored
+RESULTS_DIR = config["results_dir"]   # analysis-ready, shared
+
+H5AD = f"{DATA_DIR}/SingleCell.h5ad"
+
+# The chunks and the cell annotations come from reference/. n_parts is
+# how many of those chunks this pipeline reads: five of 100,000 droplets
+# each is the 500,000 the paper draws on.
+PARTS_DIR = config["reference"]["parts_dir"]
+CELLMETA  = config["reference"]["cell_metadata"]
+N_PARTS   = int(config["reference"]["n_parts"])
+
+FIRST_PART = f"{PARTS_DIR}/part_1/matrix.mtx"
+
+# merged_ALL.csv, from the deconvolution pipeline. Two designs read it:
+# the titration takes its background composition from the median, and
+# the specificity runs take their epithelial fraction from its quantiles.
+BASE_COMP = config["base_composition"]
+
+
+# Every design samples cells, so the seed is what makes a run
+# reproducible. It is set once here rather than per design, and changing
+# it changes every number the paper reports.
+SEED = 302
+
+# ------------------------------------------------------------
+# Designs
+#
+# Each entry is a directory under data_dir and a subtype table under
+# results_dir. The name is the directory; `flag` is what simulate_designs.py
+# is called with, since the three specificity runs are one design at
+# three different epithelial fractions.
+# ------------------------------------------------------------
+DESIGNS = {
+    # Each patient at its own composition, and the same patients rebuilt
+    # from epithelial cells alone. Both thresholds are applied to both,
+    # so the two runs contain the same patients and Fig 1C pairs cleanly.
+    "native": dict(
+        flag="native",
+        args=f"--seed {SEED} --n_reps 10 --num_cells 5000 "
+             f"--min_patient_cells 500 --min_patient_malignant 200"),
+    "epithelial": dict(
+        flag="epithelial",
+        args=f"--seed {SEED} --n_reps 10 --num_cells 5000 "
+             f"--min_patient_cells 500 --min_patient_malignant 200"),
+
+    # One compartment stepped across its range while the ratios among the
+    # rest are held fixed, for all nine compartments in turn.
+    "titration_all": dict(
+        flag="titration",
+        args=f"--n_steps 20 --seed {SEED} --n_reps 30 --num_cells 5000 "
+             f"--base_composition {BASE_COMP}"),
+
+    # Composition fixed, epithelial donor varied, at three epithelial
+    # fractions. q25/q50/q75 are read from the base composition rather
+    # than hardcoded, so they follow the cohort set.
+    **{f"specificity_{q}": dict(
+        flag="specificity",
+        args=f"--seed {SEED} --n_reps 10 --num_cells 5000 --malignant_frac {q} "
+             f"--min_donor_cells 1500 --equalize_donors 1500 "
+             f"--base_composition {BASE_COMP}")
+       for q in ("q25", "q50", "q75")},
+
+    # The same design without equalizing donor pools, so pool depth is
+    # not held constant. Fig S6B compares the two.
+    "specificity_noeq": dict(
+        flag="specificity",
+        args=f"--seed {SEED} --n_reps 10 --num_cells 5000 --malignant_frac q50 "
+             f"--min_donor_cells 1500 --equalize_donors 0 "
+             f"--base_composition {BASE_COMP}"),
+
+    # Composition and patient fixed, anatomical site varied. Non-malignant
+    # cells are drawn from the whole reference rather than from the same
+    # site, so the malignant compartment is the only thing that differs.
+    "site": dict(
+        flag="site",
+        args=f"--seed {SEED} --n_reps 10 --num_cells 5000 --min_site_cells 500 "
+             f"--site_nonmalignant pool --equalize_sites 500 "
+             f"--base_composition {BASE_COMP}"),
+
+    # All nine compartments at once, drawn from the compositions primary
+    # tumors occupy.
+    "empirical": dict(
+        flag="empirical",
+        args=f"--seed {SEED} --n_mixtures 1900 --num_cells 5000 "
+             f"--base_composition {BASE_COMP}"),
+}
+
+# Uniform composition (Fig 2F) is not one of simulate_designs.py's
+# designs: its empirical mode requires a base composition and resamples
+# from it, so it cannot draw over the whole range. Those mixtures come
+# from the BuDDI notebook, which draws compositions without reference to
+# what real tumors look like, and are built by their own rule below.
+#
+# Worth replacing eventually with a --sampling uniform option in
+# simulate_designs.py, which would make Fig 2F and 2G one design with one
+# argument different rather than two tools.
+BASELINE = "baseline"
+ALL_DESIGNS = list(DESIGNS) + [BASELINE]
+
+
+rule all:
+    input:
+        expand(f"{RESULTS_DIR}/subtypes_{{d}}.csv", d=ALL_DESIGNS)
+
+rule singlecell:
+    input:
+        H5AD
+
+rule designs:
+    input:
+        expand(f"{DATA_DIR}/{{d}}/pseudobulks_df.csv", d=ALL_DESIGNS)
+
+
+# ------------------------------------------------------------
+# 1. Annotated single-cell object
+#
+# Combines the chunks, filters to the cells the original authors kept,
+# carries the patient and anatomical site fields through, and writes an
+# h5ad for the design builders.
+# ------------------------------------------------------------
+rule sc_process:
+    input:
+        rmd  = "SingleCell_process.Rmd",
+        part = FIRST_PART,
+        meta = CELLMETA
+    output:
+        h5ad = H5AD,
+        html = f"{RESULTS_DIR}/SingleCell_processed.html"
+    resources:
+        mem_gb = 32
+    params:
+        parts_dir = PARTS_DIR,
+        n_parts   = N_PARTS
+    shell:
+        """
+        mkdir -p $(dirname {output.html}) $(dirname {output.h5ad})
+        Rscript -e "rmarkdown::render('{input.rmd}', \
+            output_file = normalizePath('{output.html}', mustWork = FALSE), \
+            params = list(save = '{output.h5ad}', \
+                          meta_data = '{input.meta}', \
+                          parts_dir = '{params.parts_dir}', \
+                          n_parts = {params.n_parts}))"
+        """
+
+
+# ------------------------------------------------------------
+# 2. Pseudobulk designs
+#
+# simulate_designs.py writes three files per design: the mixtures, the
+# composition each was built at, and the metadata describing what was
+# varied. The metadata is what the figures join on, so a design without
+# it cannot be plotted.
+# ------------------------------------------------------------
+rule simulate_design:
+    input:
+        h5ad   = H5AD,
+        script = "simulate_designs.py",
+        base   = BASE_COMP
+    output:
+        pseudo = f"{DATA_DIR}/{{design}}/pseudobulks_df.csv",
+        prop   = f"{DATA_DIR}/{{design}}/prop_df.csv",
+        meta   = f"{DATA_DIR}/{{design}}/metadata_df.csv"
+    wildcard_constraints:
+        design = "|".join(DESIGNS)
+    # the annotated matrix is held in memory for the whole run, so two of
+    # these at once needs twice the RAM. Declared so Snakemake serialises
+    # them rather than being killed partway through with no traceback.
+    resources:
+        mem_gb = 32
+    params:
+        flag = lambda w: DESIGNS[w.design]["flag"],
+        args = lambda w: DESIGNS[w.design]["args"]
+    shell:
+        """
+        python3 {input.script} \
+            --design {params.flag} \
+            --h5ad {input.h5ad} \
+            --outdir {DATA_DIR}/{wildcards.design} \
+            {params.args}
+        """
+
+
+# ------------------------------------------------------------
+# 2b. Uniform composition
+#
+# The BuDDI notebook draws compositions without reference to what real
+# tumors look like, which is the comparison Fig 2F and 2G make: the same
+# nine compartments varied over the whole space, and over the part of it
+# tumors occupy. It writes to the directory it is run from, so its
+# outputs are moved into the design's own directory to match the rest.
+# ------------------------------------------------------------
+rule baseline:
+    input:
+        notebook = "buddi_version4.ipynb",
+        h5ad     = H5AD
+    output:
+        results = f"{RESULTS_DIR}/buddi_baseline.ipynb",
+        pseudo  = f"{DATA_DIR}/{BASELINE}/pseudobulks_df.csv",
+        prop    = f"{DATA_DIR}/{BASELINE}/prop_df.csv",
+        meta    = f"{DATA_DIR}/{BASELINE}/metadata_df.csv"
+    resources:
+        mem_gb = 32
+    shell:
+        """
+        mkdir -p $(dirname {output.results}) $(dirname {output.pseudo})
+        papermill {input.notebook} {output.results} \
+            -p input_file "{input.h5ad}"
+        for f in pseudobulks_df prop_df metadata_df; do
+            mv 2_outputs/$f.csv {DATA_DIR}/{BASELINE}/$f.csv
+        done
+        """
+
+
+# ------------------------------------------------------------
+# 3. consensusOV
+#
+# One classification per design. Maps Ensembl identifiers to Entrez,
+# drops all-zero genes, and returns a probability for each of the four
+# subtypes joined back to the design's composition AND its metadata, so
+# the output is self-contained: every row carries what the mixture was
+# built from, what was varied to build it, and what it was called. The
+# figures read one file rather than joining two on a positional id.
+# ------------------------------------------------------------
+rule consensusov:
+    input:
+        script = "run_consensusov.R",
+        pseudo = f"{DATA_DIR}/{{design}}/pseudobulks_df.csv",
+        prop   = f"{DATA_DIR}/{{design}}/prop_df.csv",
+        meta   = f"{DATA_DIR}/{{design}}/metadata_df.csv"
+    output:
+        merged = f"{RESULTS_DIR}/subtypes_{{design}}.csv"
+    shell:
+        """
+        mkdir -p $(dirname {output.merged})
+        Rscript {input.script} \
+            --meta {input.meta} \
+            --pseudo {input.pseudo} \
+            --prop {input.prop} \
+            --out {output.merged}
+        """

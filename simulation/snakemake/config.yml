@@ -1,0 +1,30 @@
+# ============================================================
+# Simulation pipeline configuration
+#
+# Paths are relative to simulation/snakemake, which is where the workflow
+# runs from. Code lives here; data and results do not.
+#
+# The single-cell atlas is not fetched here. reference/ downloads and
+# splits GSE180661 once for both pipelines; run it first.
+# ============================================================
+
+# Where the workflow writes. Intermediates are large and regenerable, so
+# they go to data_local, which is outside version control. The subtype
+# tables are small and are what the figures read, so they go to results
+# alongside the deconvolution pipeline's.
+data_dir:    "../../data_local/simulation"
+results_dir: "../../results/simulation"
+
+reference:
+  parts_dir:     "../../data_local/GSE180661"
+  cell_metadata: "../../data_local/GSE180661/GSE180661_GEO_cells.tsv"
+  # chunks read, of 100,000 droplets each. Five is the 500,000 droplets
+  # the paper draws on; changing it changes every design downstream.
+  n_parts: 5
+
+# Inferred composition of the primary tumors, from the deconvolution
+# pipeline. Three designs read it: the titration takes its background
+# composition from the median, and the specificity runs take their
+# epithelial fraction from the q25, q50 and q75 quantiles, so both follow
+# the cohort set rather than being hardcoded.
+base_composition: "../../data_local/deconvolution/merged/merged_ALL.csv"

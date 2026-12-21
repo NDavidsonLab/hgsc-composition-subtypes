@@ -1,0 +1,28 @@
+# Core scientific Python
+numpy==1.23.5
+pandas==1.5.3
+scipy==1.10.1
+scikit-learn==1.2.2
+h5py==3.8.0
+
+# Single-cell ecosystem
+anndata==0.8.0
+scanpy==1.8.2
+matplotlib==3.6.3
+seaborn==0.11.2
+
+# Workflow / notebook handling
+snakemake==7.32.4
+pulp==2.7.0
+papermill>=2.4
+jupyter>=1.0
+nbconvert>=7.8
+torch==1.13.1
+torchvision==0.14.1
+
+# BuDDI (GitHub)
+git+https://github.com/greenelab/buddi.git
+
+# Optional utils
+pyarrow>=14.0
+statsmodels>=0.14

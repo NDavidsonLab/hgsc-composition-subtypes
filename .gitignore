@@ -1,49 +1,50 @@
-# History files
+# regenerable outputs
+**/results/*
+**/2_outputs/
+results_submitted/
+
+# snakemake state, all three pipelines (reference, deconvolution, simulation)
+**/.snakemake/
+
+# inputs and intermediates, tracked by the table in docs/DATA.md rather than by git
+data_local/*
+
+# data_local and results are not tracked. Their READMEs are, because
+# they say what belongs in each directory and are what makes the
+# directories exist on a fresh clone. Everything else in them stays
+# ignored, including the 30 GB matrix.
+!results/README.md
+!data_local/deconvolution/
+!data_local/GSE180661/
+data_local/deconvolution/*
+data_local/GSE180661/*
+!data_local/deconvolution/README.md
+!data_local/GSE180661/README.md
+
+# vendored external code, cloned rather than committed
+simulation/buddi/
+docs/archive/buddi/
+
+# basilisk builds its Python environment here when the image's copy
+# is not usable; see docker/README.md
+.basilisk/
+
+# working artifacts
+logs/
+*.log
+screen_log.txt
+Rplots.pdf
 .Rhistory
-.Rapp.history
-
-# Session Data files
 .RData
-.RDataTmp
-
-# User-specific files
-.Ruserdata
-
-# Example code in package build process
-*-Ex.R
-
-# Output files from R CMD build
-/*.tar.gz
-
-# Output files from R CMD check
-/*.Rcheck/
-
-# RStudio files
+.RDataTmp*
+**/.RDataTmp*
 .Rproj.user/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+tmp_*/
+.DS_Store
+.dockerhome/
 
-# produced vignettes
-vignettes/*.html
-vignettes/*.pdf
-
-# OAuth2 token, see https://github.com/hadley/httr/releases/tag/v0.3
-.httr-oauth
-
-# knitr and R markdown default cache directories
-*_cache/
-/cache/
-
-# Temporary files created by R markdown
-*.utf8.md
-*.knit.md
-
-# R Environment Variables
-.Renviron
-
-# pkgdown site
-docs/
-
-# translation temp files
-po/*~
-
-# RStudio Connect folder
-rsconnect/
+# installed R library, machine-specific
+.Rlib/

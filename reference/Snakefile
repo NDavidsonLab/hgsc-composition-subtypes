@@ -1,0 +1,112 @@
+# ============================================================
+# Shared reference: GSE180661
+#
+# Both pipelines are built on the same single-cell atlas. The matrix is
+# 30 GB, so it is fetched, verified and split once here rather than by
+# each of them, and both then read the chunks this produces.
+#
+#   simulation/    reads the first n_parts chunks to build the annotated
+#                  object the designs are drawn from
+#   deconvolution/ reads part_1 to build the deconvolution reference and
+#                  the master gene list
+#
+# Everything lands in data_local/GSE180661, which is outside version
+# control. If the files are already there nothing is downloaded.
+#
+# Usage, from this directory:
+#   snakemake -j 1                  fetch, verify and split
+#   snakemake -j 1 download         the two source files only
+#   snakemake -j 1 check            report what the chunks contain
+#   snakemake -n -j 1               show what would run
+#
+# The split writes n_parts chunks of chunk_size droplets each, in a
+# seeded random order. The order matters: GEO deposits this atlas
+# sample by sample, so an unshuffled part_1 would be a handful of
+# patients rather than a cross-section of all 41.
+# ============================================================
+
+configfile: "config.yml"
+
+DS      = config["datasets"]["GSE180661"]
+OUTDIR  = DS["chunks_dir"]
+H5      = f"{OUTDIR}/{DS['h5_file']}"
+CELLS   = DS["meta_file"]
+N_PARTS = int(config.get("n_parts", 5))
+
+PARTS = [f"{OUTDIR}/part_{i}" for i in range(1, N_PARTS + 1)]
+
+
+rule all:
+    input:
+        expand("{p}/matrix.mtx", p=PARTS),
+        CELLS
+
+rule download:
+    input:
+        H5, CELLS
+
+# What the chunks actually contain: annotation rate, patients,
+# supersites, and malignant cells per patient. The last of these decides
+# how many donors can support the specificity and site designs, so it is
+# worth reading before the simulation pipeline runs.
+rule check:
+    input:
+        parts = expand("{p}/barcodes.tsv", p=PARTS),
+        meta  = CELLS,
+        script = "scripts/check_reference.R"
+    output:
+        f"{OUTDIR}/reference_summary.tsv"
+    params:
+        parts_dir = OUTDIR,
+        n_parts   = N_PARTS
+    shell:
+        """
+        Rscript {input.script} \
+            --parts_dir {params.parts_dir} \
+            --n_parts {params.n_parts} \
+            --meta {input.meta} \
+            --out {output}
+        """
+
+
+# ------------------------------------------------------------
+# Per-cell annotations
+#
+# Small, and needed by both pipelines: it carries the cell type, the
+# patient and the anatomical site, and it is also the quality filter,
+# since it lists only the cells the original authors kept.
+# ------------------------------------------------------------
+rule fetch_cell_metadata:
+    output:
+        protected(CELLS)
+    params:
+        url = DS["meta_url"]
+    shell:
+        """
+        mkdir -p $(dirname {output})
+        curl -L --fail --retry 3 -o {output}.gz "{params.url}"
+        gunzip -f {output}.gz
+        """
+
+
+# ------------------------------------------------------------
+# Matrix, and the split
+#
+# split_hdf5_to_mtx.py handles both: it downloads the HDF5 if it is
+# absent, resumes an interrupted transfer, verifies the file before
+# trusting it, and writes each chunk atomically. The sentinel is the
+# last chunk, so an interrupted split reruns rather than being taken
+# for complete.
+# ------------------------------------------------------------
+rule split:
+    input:
+        script = "scripts/split_hdf5_to_mtx.py",
+        config = "config.yml"
+    output:
+        expand("{p}/matrix.mtx", p=PARTS),
+        expand("{p}/barcodes.tsv", p=PARTS),
+        expand("{p}/features.tsv", p=PARTS)
+    shell:
+        """
+        python3 {input.script} {input.config} GSE180661
+        """

@@ -1,0 +1,96 @@
+# Figure 3: how to run
+
+From the repository root, after Figure 2:
+
+    Rscript scripts/fig3/99_run_Fig3.R results/Fig3_composition
+
+Arguments, in order:
+
+    out_dir       directory for the panels and tables, created if absent
+    merged_ALL    optional; defaults to
+                  data_local/deconvolution/merged/merged_ALL.csv
+    fig2_dir      optional; where Figure 2 was written, defaults to
+                  results/Fig2_designs
+    sim_results   optional; defaults to results/simulation
+
+## What it needs first
+
+The deconvolution pipeline, for merged_ALL.csv: 2,161 primary tumors
+across ten cohorts, one row per tumor carrying the inferred proportion of
+each compartment, the consensusOV call and the four subtype
+probabilities.
+
+Figure 2, for Fig2BC_crossovers.tsv, which panel B's crossover table
+compares against.
+
+The simulation pipeline, for subtypes_empirical.csv, the simulated tumors
+in the upper heatmap of panel D.
+
+The expanded reference used in panel G:
+
+    data_local/deconvolution/instaprism_output_Schildkraut_with_adipocytes_Ivich.xlsx
+
+That file is not produced by either pipeline. It is the Schildkraut
+cohort deconvolved against the fourteen-population reference of Ivich et
+al., which combines GSE217517 with adipocytes from GSE176171, and it was
+provided rather than derived here. Copy it into data_local/deconvolution.
+
+The driver checks all four inputs and names any that are missing.
+
+## The panels
+
+    Fig3A   the cohort table, drawn by hand
+    Fig3B   subtype probability against inferred proportion, binned, for
+            fibroblast, monocyte and epithelial cell
+    Fig3C   the same three pairings as R2 within each cohort, with
+            bootstrap intervals, against the pooled value
+    Fig3D   Spearman correlation of every compartment with every subtype,
+            simulated tumors above primary tumors, outlined where
+            R2 > 0.195
+    Fig3E   epithelial proportion against each subtype, all cohorts
+    Fig3F   the same in Schildkraut alone
+    Fig3G   the same in Schildkraut on the expanded reference
+    Fig3H   residuals from a model of each subtype probability on all nine
+            proportions
+
+E, F and G come out of one call as three rows of one image, split when
+the figure is assembled. F differs from E by cohort only, and G from F by
+reference only.
+
+## What it writes
+
+PNG only, at 300 dpi.
+
+    Fig3B.png, Fig3C.png, Fig3D.png, Fig3EFG.png, Fig3H.png
+
+and the numbers behind them:
+
+    Fig3B_values.tsv        binned means and 95% CI per compartment and
+                            subtype
+    Fig3B_crossovers.tsv    observed crossovers beside the Fig. 2 ones
+    Fig3C_values.tsv        per pairing and cohort: R2 and bootstrap
+                            interval, with the pooled value
+    Fig3D_values.tsv        Spearman rho, R2 and n for every pair, both
+                            panels
+    Fig3EFG_stats.tsv       the twelve regressions behind E, F and G
+    Fig3H_summary.tsv       model R2 and residual spread per subtype
+    Fig3H_residuals.tsv     every residual
+
+The console log prints the crossovers, the within-cohort R2 ranges, the
+outlined pairs in D, the R2 values in E to G, and the residual SDs in H,
+as reported in the Results text.
+
+## Related supplementary figures
+
+    Fig. S8    cohort composition and subtype frequency
+    Fig. S9    every compartment against every subtype, all cohorts and
+               Schildkraut
+    Fig. S10   the same on the expanded reference
+
+Each is drawn by its own script from the same inputs.
+
+## Note on cell type names
+
+merged_ALL.csv carries the deconvolution reference's own labels, where
+the epithelial compartment is "malignant". The scripts relabel it
+"Epithelial cell" for the panels; the driver passes the reference name.
