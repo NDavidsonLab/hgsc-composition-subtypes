@@ -45,13 +45,6 @@ if (!file.exists(master_gene_file)) stop("❌ Missing master_gene_list.tsv — r
 geo_cache_dir <- if (!is.null(params$geo_cache_dir)) params$geo_cache_dir else file.path(local_data_path, "geo_cache")
 dir.create(geo_cache_dir, recursive = TRUE, showWarnings = FALSE)
 
-# -------------------------------
-# NON-PUBLIC local RNA-seq inputs
-# -------------------------------
-# Up top so relocating Schildkraut dataset is a 1-line edit
-SCHILDKRAUT_SALMON_RDS <- "/local/storage/Stephanie/CU/HGSC_subtype_deconvolution/rna_seq_salmon_gene_quant_full_annotated.RDS"
-
-
 # Only works if added in config
 ensembl_to_symbol <- isTRUE(params$ensembl_to_symbol)
 
