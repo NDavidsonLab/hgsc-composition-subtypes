@@ -86,6 +86,19 @@ if (!"sample" %in% colnames(subs)) {
 subs$sample <- as.character(subs$sample)
 
 # ------------------------------------------------------------
+# Each sample must appear once per table. A repeated ID would make the
+# join return extra rows and count that tumor more than once.
+# ------------------------------------------------------------
+stop_if_duplicated <- function(ids, table_name) {
+  repeated <- unique(ids[duplicated(ids)])
+  if (length(repeated))
+    stop("[ERROR] ", length(repeated), " sample ID(s) repeated in ", table_name,
+         " (e.g. ", paste(head(repeated, 5), collapse = ", "), ")", call. = FALSE)
+}
+stop_if_duplicated(prop$sample, "InstaPrism proportions")
+stop_if_duplicated(subs$sample, "ConsensusOV subtypes")
+
+# ------------------------------------------------------------
 # Merge (inner join on sample)
 # ------------------------------------------------------------
 message("[INFO] Merging tables on 'sample'...")

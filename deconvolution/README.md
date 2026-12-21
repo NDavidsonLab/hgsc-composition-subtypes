@@ -11,8 +11,8 @@ results.
 
 ## What it does
 
-`merged_ALL.csv` is the output that matters: one row per tumor per
-compartment, carrying the inferred cell type proportion, the consensusOV
+`merged_ALL.csv` is the output that matters: one row per tumor,
+carrying the inferred proportion of each cell type, the consensusOV
 call and the four subtype probabilities, for 2,161 tumors across ten
 cohorts. Figures 3, 4 and 5 read it, and so do three of the simulation
 designs, which take their background composition from its median and
