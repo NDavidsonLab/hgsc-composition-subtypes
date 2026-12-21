@@ -8,7 +8,6 @@
 # filter belongs in make_merged_ALL.R for the permanent version.
 #
 # Run:
-#   Rscript scripts/apply_schildkraut_manifest.R
 #   Rscript scripts/apply_schildkraut_manifest.R <merged.csv> <manifest.tsv> [out.csv]
 #
 # With no out.csv it rewrites merged_ALL.csv in place after backing up.
@@ -19,8 +18,11 @@ suppressPackageStartupMessages({
 })
 
 a <- commandArgs(trailingOnly = TRUE)
-merged_path   <- if (length(a) >= 1) a[1] else "data_local/merged/merged_ALL.csv"
-manifest_path <- if (length(a) >= 2) a[2] else "data_local/schildkraut_samples_final.tsv"
+if (length(a) < 2)
+  stop("Usage: Rscript scripts/apply_schildkraut_manifest.R ",
+       "<merged.csv> <manifest.tsv> [out.csv]", call. = FALSE)
+merged_path   <- a[1]
+manifest_path <- a[2]
 out_path      <- if (length(a) >= 3) a[3] else merged_path
 
 DATASET <- "SCHILDKRAUT"
