@@ -5,6 +5,10 @@ table the figures read.
 
     snakemake -j 4
 
+`-j 4` lets Snakemake use up to four cores, so several cohorts can run
+at once. Raise or lower it to suit your machine; it does not affect the
+results.
+
 ## What it does
 
 `merged_ALL.csv` is the output that matters: one row per tumor per
