@@ -26,6 +26,10 @@
 #
 # Reads only barcodes.tsv, not the matrices, so it takes seconds.
 #
+# --n_parts is how many chunks to check. The pipelines use the first five
+# (500,000 droplets), so the default is 5 and the check describes the
+# cells they analyze. If that number changes, change it here to match.
+#
 # Usage:
 #   Rscript scripts/check_reference.R \
 #     --parts_dir ../data_local/GSE180661 \
