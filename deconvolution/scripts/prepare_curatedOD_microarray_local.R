@@ -206,61 +206,50 @@ load_from_rds <- function(rds_path, source_id = NULL) {
     return(extract_eset(eset))
   }
 
-  # List case: pick one deterministically
+  # Some files hold a list of datasets rather than a single one. Choose
+  # which to use, in this order:
+  #   1. the dataset named source_id
+  #   2. the first usable dataset in the list
+  #   3. the first usable dataset inside a nested list, one level down
+  # "Usable" means to_eset() can convert it to an ExpressionSet.
   if (is.list(obj)) {
     message("[WARN] Top-level list detected.")
     if (!is.null(names(obj))) message("[DEBUG] Top-level names: ", paste(names(obj), collapse = ", "))
 
-    # 1) exact name match (handles curatedOD platform suffix like GSE32062.GPL6480)
-    if (!is.null(source_id) && !is.null(names(obj)) && source_id %in% names(obj)) {
+    # Returns the first usable dataset and its name (or position, if the
+    # list has no names), or NULL if there is none.
+    find_first_usable <- function(datasets) {
+      labels <- names(datasets)
+      if (is.null(labels)) labels <- paste("index", seq_along(datasets))
+      for (i in seq_along(datasets)) {
+        eset <- to_eset(datasets[[i]])
+        if (!is.null(eset)) return(list(eset = eset, label = labels[i]))
+      }
+      NULL
+    }
+
+    # 1. Match on source_id (e.g. GSE32062.GPL6480)
+    if (!is.null(source_id) && source_id %in% names(obj)) {
       message("[Pick] Using list element by source_id: ", source_id)
       eset <- to_eset(obj[[source_id]])
-      if (!is.null(eset)) return(extract_eset(eset))
-      stop("❌ source_id matched but element is not a supported type: ", source_id)
+      if (is.null(eset))
+        stop("❌ source_id matched but element is not a supported type: ", source_id)
+      return(extract_eset(eset))
     }
 
-    # 2) first top-level element that converts
-    if (!is.null(names(obj))) {
-      for (nm in names(obj)) {
-        eset <- to_eset(obj[[nm]])
-        if (!is.null(eset)) {
-          message("[Pick] Using first usable top-level element: ", nm)
-          return(extract_eset(eset))
-        }
-      }
-    } else {
-      for (i in seq_along(obj)) {
-        eset <- to_eset(obj[[i]])
-        if (!is.null(eset)) {
-          message("[Pick] Using first usable top-level element (index): ", i)
-          return(extract_eset(eset))
-        }
-      }
+    # 2. First usable dataset in the list
+    found <- find_first_usable(obj)
+    if (!is.null(found)) {
+      message("[Pick] Using first usable top-level element: ", found$label)
+      return(extract_eset(found$eset))
     }
 
-    # 3) one level deeper search
-    if (!is.null(names(obj))) {
-      for (nm in names(obj)) {
-        if (is.list(obj[[nm]])) {
-          inner <- obj[[nm]]
-          if (!is.null(names(inner))) {
-            for (nm2 in names(inner)) {
-              eset <- to_eset(inner[[nm2]])
-              if (!is.null(eset)) {
-                message("[Pick] Using nested element: ", nm, " -> ", nm2)
-                return(extract_eset(eset))
-              }
-            }
-          } else {
-            for (j in seq_along(inner)) {
-              eset <- to_eset(inner[[j]])
-              if (!is.null(eset)) {
-                message("[Pick] Using nested element: ", nm, " -> index ", j)
-                return(extract_eset(eset))
-              }
-            }
-          }
-        }
+    # 3. First usable dataset one level down
+    for (nested_list in Filter(is.list, obj)) {
+      found <- find_first_usable(nested_list)
+      if (!is.null(found)) {
+        message("[Pick] Using nested element: ", found$label)
+        return(extract_eset(found$eset))
       }
     }
 
